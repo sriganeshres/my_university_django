@@ -368,3 +368,101 @@ def my_enrollments(request, student_id):
             for enrollment in enrollments
         ]
     })
+
+# POST /departments/<department_id>/courses/<course_id>/enrollments/create/
+@require_http_methods(["POST"])
+@require_role(["STUDENT"])
+def enrollment_create(request, department_id, course_id):
+    course = get_object_or_404(
+        Course,
+        id=course_id,
+        department_id=department_id
+    )
+
+    data = json.loads(request.body)
+
+    student_id = data["student_id"]
+
+    # Check if the student is already enrolled in the course
+    if course.enrollments.filter(student_id=student_id).exists():
+        return JsonResponse({
+            "message": "Student is already enrolled in this course."
+        }, status=400)
+
+    enrollment = Enrollment.objects.create(
+        student_id=student_id,
+        course=course
+    )
+
+    return JsonResponse({
+        "message": "Student enrolled successfully.",
+        "enrollment": {
+            "id": enrollment.id,
+            "student_id": enrollment.student.id,
+            "course": course.name,
+            "enrollment_date": enrollment.enrollment_date
+        }
+    }, status=201)
+
+# DELETE /departments/<department_id>/courses/<course_id>/enrollments/drop/
+@require_http_methods(["DELETE"])
+@require_role(["STUDENT"])
+def drop_course(request, department_id, course_id):
+    data = json.loads(request.body)
+
+    enrollment = get_object_or_404(
+        Enrollment,
+        course_id=course_id,
+        student_id=data["student_id"]
+    )
+
+    enrollment.delete()
+
+    return JsonResponse({
+        "message": "Student dropped successfully."
+    })
+
+# GET /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/submissions/
+@require_role(["STUDENT", "PROFESSOR", "TA", "ADMIN"])
+def submission_list(request, department_id, course_id, assignment_id):
+    assignment = get_object_or_404(
+        Assignment,
+        id=assignment_id,
+        course_id=course_id,
+        course__department_id=department_id
+    )
+
+    submissions = assignment.submissions.all()
+
+    return JsonResponse({
+        "assignment": assignment.title,
+        "submissions": [
+            {
+                "id": submission.id,
+                "student_name": f"{submission.student.user.first_name} {submission.student.user.last_name}",
+                "submission_date": submission.submission_date,
+                "file_url": submission.file.url,
+            }
+            for submission in submissions
+        ]
+    })
+
+# GET /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/submissions/<submission_id>/
+@require_role(["STUDENT", "PROFESSOR", "TA", "ADMIN"])
+def submission_detail(request, department_id, course_id, assignment_id, submission_id):
+    submission = get_object_or_404(
+        Submission,
+        id=submission_id,
+        assignment_id=assignment_id,
+        assignment__course_id=course_id,
+        assignment__course__department_id=department_id
+    )
+
+    return JsonResponse({
+        "submission": {
+            "id": submission.id,
+            "student_name": f"{submission.student.user.first_name} {submission.student.user.last_name}",
+            "submission_date": submission.submission_date,
+            "file_url": submission.file.url,
+        }
+    })
