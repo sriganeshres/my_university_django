@@ -1114,28 +1114,24 @@ class SubmitAssignmentTests(AcademicsTestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_missing_file_raises_key_error(self):
-        # request.FILES["file"] is a plain dict access -- omitting the
-        # file is an uncaught KeyError (500), not a clean 400.
+    def test_missing_file_returns_400(self):
         self.client.force_login(self.student.user)
-        with self.assertRaises(KeyError):
-            self.client.post(
-                f"/academics/assignments/{self.assignment.id}/submit/",
-                {"student_id": self.student.id},
-            )
+        response = self.client.post(
+            f"/academics/assignments/{self.assignment.id}/submit/",
+            {"student_id": self.student.id},
+        )
+        self.assertEqual(response.status_code, 400)
 
-    def test_duplicate_submission_raises_integrity_error(self):
-        # Submission has unique_together = ('assignment', 'student'); the
-        # view never checks for an existing row before creating one, so a
-        # second submission for the same assignment+student pair 500s.
+    def test_duplicate_submission_returns_400(self):
         self.make_submission(self.assignment, self.student)
         self.client.force_login(self.student.user)
         upload = SimpleUploadedFile("essay2.txt", b"second attempt")
-        with self.assertRaises(IntegrityError):
-            self.client.post(
-                f"/academics/assignments/{self.assignment.id}/submit/",
-                {"student_id": self.student.id, "file": upload},
-            )
+        response = self.client.post(
+            f"/academics/assignments/{self.assignment.id}/submit/",
+            {"student_id": self.student.id, "file": upload},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Submission.objects.filter(assignment=self.assignment, student=self.student).count(), 1)
 
 
 class GradeSubmissionTests(AcademicsTestCase):
