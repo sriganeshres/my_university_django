@@ -840,3 +840,93 @@ class EnrollmentListTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 404)
 
 
+class MyEnrollmentsTests(AcademicsTestCase):
+    """GET /academics/students/<student_id>/enrollments/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.student = self.make_student()
+        self.make_enrollment(self.student, self.course)
+
+    def test_student_can_view_own_enrollments(self):
+        self.client.force_login(self.student.user)
+        response = self.client.get(f"/academics/students/{self.student.id}/enrollments/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["courses"]), 1)
+
+    def test_student_forbidden_from_other_students_enrollments(self):
+        other_student = self.make_student(username="stud2", roll_number="R2")
+        self.client.force_login(other_student.user)
+        response = self.client.get(f"/academics/students/{self.student.id}/enrollments/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_professor_forbidden_by_role_decorator(self):
+        # require_role only allows ADMIN/STUDENT here.
+        self.client.force_login(self.prof.user)
+        response = self.client.get(f"/academics/students/{self.student.id}/enrollments/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        response = self.client.get(f"/academics/students/{self.student.id}/enrollments/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_raises_related_object_does_not_exist(self):
+        # BUG: require_role(["ADMIN", "STUDENT"]) lets an ADMIN user through,
+        # but the view immediately does request.user.student_profile.id --
+        # an ADMIN has no StudentProfile row, so the reverse OneToOne
+        # accessor raises StudentProfile.DoesNotExist (uncaught 500)
+        # instead of the 403 the decorator's role list implies is safe.
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        with self.assertRaises(StudentProfile.DoesNotExist):
+            self.client.get(f"/academics/students/{self.student.id}/enrollments/")
+
+
+class EnrollmentCreateTests(AcademicsTestCase):
+    """POST /academics/departments/<department_id>/courses/<course_id>/enroll/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.student = self.make_student()
+
+    def _post(self, dept_id, course_id, data):
+        return self.client.post(
+            f"/academics/departments/{dept_id}/courses/{course_id}/enroll/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_student_can_enroll(self):
+        self.client.force_login(self.student.user)
+        response = self._post(self.dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Enrollment.objects.count(), 1)
+
+    def test_duplicate_enrollment_returns_400(self):
+        self.make_enrollment(self.student, self.course)
+        self.client.force_login(self.student.user)
+        response = self._post(self.dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Enrollment.objects.count(), 1)
+
+    def test_non_student_forbidden(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._post(self.dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        response = self._post(self.dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 403)
+
+    def test_course_under_wrong_department_returns_404(self):
+        other_dept = self.make_department(code="EE", name="Electrical Engineering")
+        self.client.force_login(self.student.user)
+        response = self._post(other_dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 404)
+
+
