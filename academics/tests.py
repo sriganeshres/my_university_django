@@ -453,3 +453,62 @@ class CourseCreateTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 405)
 
 
+class CourseUpdateTests(AcademicsTestCase):
+    """PUT /academics/departments/<department_id>/courses/<course_id>/edit/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof, code="CS101", name="Intro", credits=3)
+
+    def _put(self, dept_id, course_id, data):
+        return self.client.put(
+            f"/academics/departments/{dept_id}/courses/{course_id}/edit/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_admin_can_update_course(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._put(self.dept.id, self.course.id, {"credits": 5})
+        self.assertEqual(response.status_code, 200)
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.credits, 5)
+
+    def test_partial_update_preserves_unset_fields(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        self._put(self.dept.id, self.course.id, {"credits": 5})
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.name, "Intro")
+        self.assertEqual(self.course.code, "CS101")
+
+    def test_instructor_id_only_updated_when_present(self):
+        other_prof = self.make_professor(self.dept, username="prof2", employee_id="E2")
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        self._put(self.dept.id, self.course.id, {"instructor_id": other_prof.id})
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.instructor_id, other_prof.id)
+
+    def test_student_forbidden(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self._put(self.dept.id, self.course.id, {"credits": 5})
+        self.assertEqual(response.status_code, 403)
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.credits, 3)
+
+    def test_anonymous_forbidden(self):
+        response = self._put(self.dept.id, self.course.id, {"credits": 5})
+        self.assertEqual(response.status_code, 403)
+
+    def test_course_under_wrong_department_returns_404(self):
+        other_dept = self.make_department(code="EE", name="Electrical Engineering")
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._put(other_dept.id, self.course.id, {"credits": 5})
+        self.assertEqual(response.status_code, 404)
+
+
