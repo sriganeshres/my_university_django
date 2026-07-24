@@ -114,19 +114,19 @@ urlpatterns = [
     ),
 
     path(
-        "assignments/<int:assignment_id>/",
+        "departments/<int:department_id>/courses/<int:course_id>/assignments/<int:assignment_id>/",
         views.assignment_detail,
         name="assignment_detail",
     ),
 
     path(
-        "assignments/<int:assignment_id>/edit/",
+        "departments/<int:department_id>/courses/<int:course_id>/assignments/<int:assignment_id>/edit/",
         views.assignment_update,
         name="assignment_update",
     ),
 
     path(
-        "assignments/<int:assignment_id>/delete/",
+        "departments/<int:department_id>/courses/<int:course_id>/assignments/<int:assignment_id>/delete/",
         views.assignment_delete,
         name="assignment_delete",
     ),
@@ -135,7 +135,7 @@ urlpatterns = [
     # Submissions
     # ==========================
     path(
-        "assignments/<int:assignment_id>/submissions/",
+        "departments/<int:department_id>/courses/<int:course_id>/assignments/<int:assignment_id>/submissions/",
         views.submission_list,
         name="submission_list",
     ),
@@ -147,7 +147,7 @@ urlpatterns = [
     ),
 
     path(
-        "submissions/<int:submission_id>/",
+        "departments/<int:department_id>/courses/<int:course_id>/assignments/<int:assignment_id>/submissions/<int:submission_id>/",
         views.submission_detail,
         name="submission_detail",
     ),

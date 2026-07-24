@@ -40,17 +40,28 @@ def department_detail(request, department_id):
 @require_http_methods(["POST"])
 @require_role(["ADMIN"])
 def department_create(request):
-    data = json.loads(request.body)
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON body."}, status=400)
+
+    if not data.get("name") or not data.get("code"):
+        return JsonResponse({"error": "'name' and 'code' are required."}, status=400)
+
+    if Department.objects.filter(code=data["code"]).exists():
+        return JsonResponse({"error": f"Department code '{data['code']}' already exists."}, status=400)
 
     department = Department.objects.create(
-        name=data["name"]
+        name=data["name"],
+        code=data["code"],
     )
 
     return JsonResponse({
         "message": "Department created successfully.",
         "department": {
             "id": department.id,
-            "name": department.name
+            "name": department.name,
+            "code": department.code
         }
     }, status=201)
 
@@ -345,7 +356,7 @@ def enrollment_list(request, department_id, course_id):
 # GET /students/<student_id>/enrollments/
 @require_role(["ADMIN", "STUDENT"])
 def my_enrollments(request, student_id):
-    if request.user.student_profile.id != student_id:
+    if request.user.role == "STUDENT" and request.user.student_profile.id != student_id:
         return JsonResponse({
             "error": "You do not have permission to view this student's enrollments."
         }, status=403)
@@ -476,10 +487,20 @@ def submit_assignment(request, assignment_id):
         id=assignment_id
     )
 
+    if "student_id" not in request.POST or "file" not in request.FILES:
+        return JsonResponse({
+            "error": "'student_id' and 'file' are required."
+        }, status=400)
+
     student = get_object_or_404(
         StudentProfile,
         id=request.POST["student_id"]
     )
+
+    if Submission.objects.filter(assignment=assignment, student=student).exists():
+        return JsonResponse({
+            "error": "Student has already submitted this assignment."
+        }, status=400)
 
     submission = Submission.objects.create(
         assignment=assignment,
