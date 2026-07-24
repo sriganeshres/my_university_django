@@ -114,7 +114,14 @@ class CreateUserTests(AccountsTestHelpers, TestCase):
         User.objects.create_user(username="taken", password="x", role="ADMIN")
         response = self.client.post(
             "/accounts/register/",
-            data=json.dumps({"username": "taken", "email": "other@example.com", "password": "pw", "role": "ADMIN"}),
+            data=json.dumps({
+                "username": "taken",
+                "email": "other@example.com",
+                "password": "pw",
+                "first_name": "Other",
+                "last_name": "User",
+                "role": "ADMIN",
+            }),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
@@ -124,7 +131,14 @@ class CreateUserTests(AccountsTestHelpers, TestCase):
         User.objects.create_user(username="first", email="dup@example.com", password="x", role="ADMIN")
         response = self.client.post(
             "/accounts/register/",
-            data=json.dumps({"username": "second", "email": "dup@example.com", "password": "pw", "role": "ADMIN"}),
+            data=json.dumps({
+                "username": "second",
+                "email": "dup@example.com",
+                "password": "pw",
+                "first_name": "Second",
+                "last_name": "User",
+                "role": "ADMIN",
+            }),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
