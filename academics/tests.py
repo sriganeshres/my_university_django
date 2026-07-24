@@ -602,7 +602,7 @@ class AssignmentListTests(AcademicsTestCase):
 
 
 class AssignmentDetailTests(AcademicsTestCase):
-    """GET /academics/assignments/<assignment_id>/ (extra URL/view mismatch bug)"""
+    """GET /academics/departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/"""
 
     def setUp(self):
         self.dept = self.make_department()
@@ -610,20 +610,28 @@ class AssignmentDetailTests(AcademicsTestCase):
         self.course = self.make_course(self.dept, self.prof)
         self.assignment = self.make_assignment(self.course, title="HW1")
 
-    def test_hitting_the_url_always_raises_type_error(self):
-        # BUG: assignment_detail(request, department_id, course_id,
-        # assignment_id) requires all three ids, but its URL pattern
-        # ("assignments/<int:assignment_id>/") only ever supplies
-        # assignment_id -- there is no role decorator here either, so
-        # this endpoint 500s with a TypeError for every single caller.
-        with self.assertRaises(TypeError):
-            self.client.get(f"/academics/assignments/{self.assignment.id}/")
+    def _url(self, department_id, course_id, assignment_id):
+        return f"/academics/departments/{department_id}/courses/{course_id}/assignments/{assignment_id}/"
 
-    def test_nonexistent_id_also_raises_type_error_before_the_404_check(self):
-        # The TypeError happens at the Python call boundary, before
-        # get_object_or_404 ever runs, so even a bad id doesn't reach 404.
-        with self.assertRaises(TypeError):
-            self.client.get("/academics/assignments/999999/")
+    def test_returns_assignment_details(self):
+        response = self.client.get(self._url(self.dept.id, self.course.id, self.assignment.id))
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["assignment"]
+        self.assertEqual(data["title"], "HW1")
+        self.assertEqual(data["total_submissions"], 0)
+
+    def test_assignment_under_wrong_course_returns_404(self):
+        other_course = self.make_course(self.dept, self.prof, code="CS102", name="Other")
+        response = self.client.get(self._url(self.dept.id, other_course.id, self.assignment.id))
+        self.assertEqual(response.status_code, 404)
+
+    def test_nonexistent_id_returns_404(self):
+        response = self.client.get(self._url(self.dept.id, self.course.id, 999999))
+        self.assertEqual(response.status_code, 404)
+
+    def test_no_auth_required(self):
+        response = self.client.get(self._url(self.dept.id, self.course.id, self.assignment.id))
+        self.assertEqual(response.status_code, 200)
 
 
 class AssignmentCreateTests(AcademicsTestCase):
@@ -705,7 +713,7 @@ class AssignmentCreateTests(AcademicsTestCase):
 
 
 class AssignmentUpdateTests(AcademicsTestCase):
-    """PUT /academics/assignments/<assignment_id>/edit/ (extra URL/view mismatch bug)"""
+    """PUT /academics/departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/edit/"""
 
     def setUp(self):
         self.dept = self.make_department()
@@ -713,42 +721,47 @@ class AssignmentUpdateTests(AcademicsTestCase):
         self.course = self.make_course(self.dept, self.prof)
         self.assignment = self.make_assignment(self.course, title="HW1", weight=10.0)
 
-    def _put(self, assignment_id, data):
+    def _put(self, department_id, course_id, assignment_id, data):
         return self.client.put(
-            f"/academics/assignments/{assignment_id}/edit/",
+            f"/academics/departments/{department_id}/courses/{course_id}/assignments/{assignment_id}/edit/",
             data=json.dumps(data),
             content_type="application/json",
         )
 
-    def test_professor_hitting_the_url_raises_type_error(self):
-        # BUG: assignment_update(request, department_id, course_id,
-        # assignment_id) requires all three ids, but its URL pattern
-        # ("assignments/<int:assignment_id>/edit/") only supplies
-        # assignment_id -- an allowed-role caller 500s with a TypeError
-        # instead of getting the update applied.
+    def test_professor_can_update_assignment(self):
         self.client.force_login(self.prof.user)
-        with self.assertRaises(TypeError):
-            self._put(self.assignment.id, {"weight": 25.5})
+        response = self._put(self.dept.id, self.course.id, self.assignment.id, {"weight": 25.5})
+        self.assertEqual(response.status_code, 200)
         self.assignment.refresh_from_db()
-        self.assertEqual(self.assignment.weight, 10.0)
+        self.assertEqual(self.assignment.weight, 25.5)
 
-    def test_ta_hitting_the_url_raises_type_error(self):
+    def test_ta_can_update_assignment(self):
         ta = self.make_ta()
         self.client.force_login(ta)
-        with self.assertRaises(TypeError):
-            self._put(self.assignment.id, {"weight": 30.0})
+        response = self._put(self.dept.id, self.course.id, self.assignment.id, {"weight": 30.0})
+        self.assertEqual(response.status_code, 200)
 
-    def test_student_forbidden_before_the_crash(self):
-        # The role decorator runs before the buggy view body, so a
-        # disallowed role is rejected cleanly instead of crashing.
+    def test_partial_update_preserves_unset_fields(self):
+        self.client.force_login(self.prof.user)
+        self._put(self.dept.id, self.course.id, self.assignment.id, {"weight": 25.5})
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.title, "HW1")
+
+    def test_student_forbidden(self):
         student = self.make_student()
         self.client.force_login(student.user)
-        response = self._put(self.assignment.id, {"weight": 30.0})
+        response = self._put(self.dept.id, self.course.id, self.assignment.id, {"weight": 30.0})
         self.assertEqual(response.status_code, 403)
 
-    def test_anonymous_forbidden_before_the_crash(self):
-        response = self._put(self.assignment.id, {"weight": 30.0})
+    def test_anonymous_forbidden(self):
+        response = self._put(self.dept.id, self.course.id, self.assignment.id, {"weight": 30.0})
         self.assertEqual(response.status_code, 403)
+
+    def test_assignment_under_wrong_course_returns_404(self):
+        other_course = self.make_course(self.dept, self.prof, code="CS102", name="Other")
+        self.client.force_login(self.prof.user)
+        response = self._put(self.dept.id, other_course.id, self.assignment.id, {"weight": 30.0})
+        self.assertEqual(response.status_code, 404)
 
 
 class AssignmentDeleteTests(AcademicsTestCase):
