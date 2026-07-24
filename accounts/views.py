@@ -86,3 +86,65 @@ def login_user(request):
 def logout_user(request):
     logout(request)
     return JsonResponse({"message": "Logged out successfully."})
+
+# GET /accounts/profile/
+@require_http_methods(["GET"])
+def user_profile(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "User is not authenticated."}, status=401)
+
+    user = request.user
+    profile_data = {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "role": user.role,
+        "phone_number": user.phone_number
+    }
+
+    match user.role:
+        case "STUDENT":
+            student_profile = StudentProfile.objects.get(user=user)
+            profile_data.update({
+                "roll_number": student_profile.roll_number,
+                "semester": student_profile.semester
+            })
+        case "PROFESSOR":
+            professor_profile = ProfessorProfile.objects.get(user=user)
+            profile_data.update({
+                "employee_id": professor_profile.employee_id,
+                "department_id": professor_profile.department.id
+            })
+        case "TA":
+            ta_profile = TeachingAssistantProfile.objects.get(user=user)
+            profile_data.update({
+                "department": ta_profile.department
+            })
+        case "ADMIN":
+            admin_profile = AdminProfile.objects.get(user=user)
+            # Add any additional fields for admin if needed
+
+    return JsonResponse(profile_data)
+
+# GET /accounts/users/
+@require_http_methods(["GET"])
+def list_users(request):
+    if not request.user.is_authenticated or request.user.role != "ADMIN":
+        return JsonResponse({"error": "User is not authorized to view this information."}, status=403)
+    users = User.objects.all()
+    users_data = []
+    for user in users:
+        user_data = {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "role": user.role,
+            "phone_number": user.phone_number
+        }
+        users_data.append(user_data)
+
+    return JsonResponse({"users": users_data})
