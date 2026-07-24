@@ -366,3 +366,90 @@ class CourseDetailTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 200)
 
 
+class CourseCreateTests(AcademicsTestCase):
+    """POST /academics/departments/<department_id>/courses/create/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+
+    def _post(self, dept_id, data):
+        return self.client.post(
+            f"/academics/departments/{dept_id}/courses/create/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_admin_can_create_course(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._post(self.dept.id, {
+            "name": "Data Structures",
+            "code": "CS102",
+            "credits": 4,
+            "instructor_id": self.prof.id,
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Course.objects.count(), 1)
+
+    def test_professor_can_create_course(self):
+        self.client.force_login(self.prof.user)
+        response = self._post(self.dept.id, {
+            "name": "Data Structures",
+            "code": "CS102",
+            "credits": 4,
+            "instructor_id": self.prof.id,
+        })
+        self.assertEqual(response.status_code, 201)
+
+    def test_student_forbidden(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self._post(self.dept.id, {
+            "name": "Data Structures",
+            "code": "CS102",
+            "credits": 4,
+            "instructor_id": self.prof.id,
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Course.objects.count(), 0)
+
+    def test_anonymous_forbidden(self):
+        response = self._post(self.dept.id, {
+            "name": "Data Structures",
+            "code": "CS102",
+            "credits": 4,
+            "instructor_id": self.prof.id,
+        })
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_department_returns_404(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._post(999999, {
+            "name": "Data Structures",
+            "code": "CS102",
+            "credits": 4,
+            "instructor_id": self.prof.id,
+        })
+        self.assertEqual(response.status_code, 404)
+
+    def test_zero_credits_allowed(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._post(self.dept.id, {
+            "name": "Seminar",
+            "code": "CS999",
+            "credits": 0,
+            "instructor_id": self.prof.id,
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["course"]["credits"], 0)
+
+    def test_get_not_allowed(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self.client.get(f"/academics/departments/{self.dept.id}/courses/create/")
+        self.assertEqual(response.status_code, 405)
+
+
