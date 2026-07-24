@@ -174,3 +174,98 @@ class CreateUserTests(AccountsTestHelpers, TestCase):
                 content_type="application/json",
             )
 
+    def test_missing_semester_for_student_raises_integrity_error(self):
+        # StudentProfile.semester is a non-nullable IntegerField; data.get()
+        # on a missing key returns None, which isn't caught before create(),
+        # so this 500s instead of a clean 400.
+        from django.db.utils import IntegrityError
+        with self.assertRaises(IntegrityError):
+            self.client.post(
+                "/accounts/register/",
+                data=json.dumps({
+                    "username": "nosemester",
+                    "email": "nosemester@example.com",
+                    "password": "pw",
+                    "first_name": "No",
+                    "last_name": "Semester",
+                    "role": "STUDENT",
+                    "roll_number": "R999",
+                }),
+                content_type="application/json",
+            )
+
+
+class LoginUserTests(AccountsTestHelpers, TestCase):
+    """POST /accounts/login/"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="loginuser", password="correct-pw", role="STUDENT")
+
+    def test_valid_credentials_logs_in(self):
+        response = self.client.post(
+            "/accounts/login/",
+            data=json.dumps({"username": "loginuser", "password": "correct-pw"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["username"], "loginuser")
+        self.assertEqual(data["role"], "STUDENT")
+
+    def test_wrong_password_returns_400(self):
+        response = self.client.post(
+            "/accounts/login/",
+            data=json.dumps({"username": "loginuser", "password": "wrong-pw"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_nonexistent_username_returns_400(self):
+        response = self.client.post(
+            "/accounts/login/",
+            data=json.dumps({"username": "ghost", "password": "whatever"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_missing_password_key_raises_key_error(self):
+        with self.assertRaises(KeyError):
+            self.client.post(
+                "/accounts/login/",
+                data=json.dumps({"username": "loginuser"}),
+                content_type="application/json",
+            )
+
+    def test_get_not_allowed(self):
+        response = self.client.get("/accounts/login/")
+        self.assertEqual(response.status_code, 405)
+
+    def test_login_actually_establishes_session(self):
+        self.client.post(
+            "/accounts/login/",
+            data=json.dumps({"username": "loginuser", "password": "correct-pw"}),
+            content_type="application/json",
+        )
+        self.assertEqual(int(self.client.session["_auth_user_id"]), self.user.id)
+
+
+class LogoutUserTests(AccountsTestHelpers, TestCase):
+    """POST /accounts/logout/"""
+
+    def test_logout_clears_session(self):
+        user = User.objects.create_user(username="logoutuser", password="x", role="STUDENT")
+        self.client.force_login(user)
+        response = self.client.post("/accounts/logout/")
+        self.assertEqual(response.status_code, 200)
+        profile_response = self.client.get("/accounts/profile/")
+        self.assertEqual(profile_response.status_code, 401)
+
+    def test_logout_without_session_is_a_no_op(self):
+        response = self.client.post("/accounts/logout/")
+        self.assertEqual(response.status_code, 200)
+
+    def test_get_not_allowed(self):
+        response = self.client.get("/accounts/logout/")
+        self.assertEqual(response.status_code, 405)
+
+
