@@ -695,3 +695,82 @@ class AssignmentCreateTests(AcademicsTestCase):
         self.assertEqual(response.json()["assignment"]["weight"], 0)
 
 
+class AssignmentUpdateTests(AcademicsTestCase):
+    """PUT /academics/assignments/<assignment_id>/edit/ (extra URL/view mismatch bug)"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course, title="HW1", weight=10.0)
+
+    def _put(self, assignment_id, data):
+        return self.client.put(
+            f"/academics/assignments/{assignment_id}/edit/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_professor_hitting_the_url_raises_type_error(self):
+        # BUG: assignment_update(request, department_id, course_id,
+        # assignment_id) requires all three ids, but its URL pattern
+        # ("assignments/<int:assignment_id>/edit/") only supplies
+        # assignment_id -- an allowed-role caller 500s with a TypeError
+        # instead of getting the update applied.
+        self.client.force_login(self.prof.user)
+        with self.assertRaises(TypeError):
+            self._put(self.assignment.id, {"weight": 25.5})
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.weight, 10.0)
+
+    def test_ta_hitting_the_url_raises_type_error(self):
+        ta = self.make_ta()
+        self.client.force_login(ta)
+        with self.assertRaises(TypeError):
+            self._put(self.assignment.id, {"weight": 30.0})
+
+    def test_student_forbidden_before_the_crash(self):
+        # The role decorator runs before the buggy view body, so a
+        # disallowed role is rejected cleanly instead of crashing.
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self._put(self.assignment.id, {"weight": 30.0})
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden_before_the_crash(self):
+        response = self._put(self.assignment.id, {"weight": 30.0})
+        self.assertEqual(response.status_code, 403)
+
+
+class AssignmentDeleteTests(AcademicsTestCase):
+    """DELETE /academics/assignments/<assignment_id>/delete/ (extra URL/view mismatch bug)"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course)
+
+    def test_professor_hitting_the_url_raises_type_error(self):
+        # BUG: assignment_delete(request, department_id, course_id,
+        # assignment_id) requires all three ids, but its URL pattern
+        # ("assignments/<int:assignment_id>/delete/") only supplies
+        # assignment_id -- an allowed-role caller 500s with a TypeError
+        # instead of deleting the assignment.
+        self.client.force_login(self.prof.user)
+        with self.assertRaises(TypeError):
+            self.client.delete(f"/academics/assignments/{self.assignment.id}/delete/")
+        self.assertTrue(Assignment.objects.filter(id=self.assignment.id).exists())
+
+    def test_student_forbidden_before_the_crash(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.delete(f"/academics/assignments/{self.assignment.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Assignment.objects.filter(id=self.assignment.id).exists())
+
+    def test_anonymous_forbidden_before_the_crash(self):
+        response = self.client.delete(f"/academics/assignments/{self.assignment.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+
+
