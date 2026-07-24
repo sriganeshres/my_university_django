@@ -76,11 +76,12 @@ def check_message(subject, body_lines):
     else:
         print("WARN: no staged files to cross-check body against (nothing staged?).")
 
-    if not FUNC_OR_CLASS_RE.search(body):
+    code_files = [f for f in files if f.endswith(".py")]
+    if code_files and not FUNC_OR_CLASS_RE.search(body):
         print("FAIL: body must name a function (e.g. 'my_func()') or class "
               "(e.g. 'class MyModel') that was changed.")
         ok = False
-    else:
+    elif code_files:
         print("OK: body names a function or class.")
 
     return ok
