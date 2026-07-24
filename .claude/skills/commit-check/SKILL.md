@@ -8,7 +8,7 @@ description: Validate a git commit against this repo's policy (<=100 changed lin
 Every commit in this project must satisfy two rules:
 
 1. **Size limit** — no more than 100 changed lines (insertions + deletions) per commit. If a change is bigger, split it into multiple commits (by file, or by staging partial hunks with `git add -p`).
-2. **Message format** — the subject line is `<foldername>:<title>` (e.g. `academics:add course update view`, `repo:add gitignore`). Use `repo` as the foldername for root-level files (`manage.py`, `.gitignore`, `CLAUDE.md`, etc.). The body (second `-m`) must name the specific file(s) changed and the function(s)/class(es) touched, e.g.:
+2. **Message format** — the subject line is `<foldername>:<title>` (e.g. `academics:add course update view`, `repo:add gitignore`). Use `repo` as the foldername for root-level files (`manage.py`, `.gitignore`, `CLAUDE.md`, etc.). The body (second `-m`) must name the specific file(s) changed; when a `.py` file is touched, it must also name the function(s)/class(es) changed in that file (docs-only/config-only commits are exempt from the function/class requirement), e.g.:
 
    ```
    git commit -m "academics:add course update view" \
