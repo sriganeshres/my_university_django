@@ -87,3 +87,103 @@ def department_delete(request, department_id):
     return JsonResponse({
         "message": "Department deleted successfully."
     })
+
+# GET /departments/<department_id>/courses/
+def course_list(request, department_id):
+    department = get_object_or_404(Department, id=department_id)
+
+    courses = department.courses.all()
+
+    return JsonResponse({
+        "department": {
+            "id": department.id,
+            "name": department.name,
+        },
+        "courses": list(
+            courses.values(
+                "id",
+                "name",
+                "code",
+                "credits",
+            )
+        )
+    })
+
+
+# GET /departments/<department_id>/courses/<course_id>/
+def course_detail(request, department_id, course_id):
+    course = get_object_or_404(
+        Course,
+        id=course_id,
+        department_id=department_id
+    )
+
+    return JsonResponse({
+        "course": {
+            "id": course.id,
+            "code": course.code,
+            "name": course.name,
+            "credits": course.credits,
+            "department": course.department.name,
+            "total_students_enrolled": course.enrollments.count(),
+            "instructor": {
+                "name": f"{course.instructor.user.first_name} {course.instructor.user.last_name}",
+                "email": course.instructor.user.email,
+            },
+            "total_assignments": course.assignments.count(),
+        }
+    })
+
+#POST /departments/<department_id>/courses/create/
+@require_http_methods(["POST"])
+@require_role(["ADMIN", "PROFESSOR"])
+def course_create(request, department_id):
+    department = get_object_or_404(Department, id=department_id)
+
+    data = json.loads(request.body)
+
+    course = Course.objects.create(
+        name=data["name"],
+        code=data["code"],
+        description=data.get("description", ""),
+        credits=data["credits"],
+        department=department,
+        instructor_id=data["instructor_id"]
+    )
+
+    return JsonResponse({
+        "message": "Course created successfully.",
+        "course": {
+            "id": course.id,
+            "name": course.name,
+            "code": course.code,
+            "credits": course.credits,
+            "department": department.name,
+            "instructor_id": course.instructor.id
+        }
+    }, status=201)
+
+#PUT /departments/<department_id>/courses/<course_id>/update/
+@require_http_methods(["PUT"])
+@require_role(["ADMIN", "PROFESSOR"])
+def course_update(request, department_id, course_id):
+    course = get_object_or_404(
+        Course,
+        id=course_id,
+        department_id=department_id
+    )
+
+    data = json.loads(request.body)
+
+    course.name = data.get("name", course.name)
+    course.code = data.get("code", course.code)
+    course.description = data.get("description", course.description)
+    course.credits = data.get("credits", course.credits)
+    if "instructor_id" in data:
+        course.instructor_id = data["instructor_id"]
+
+    course.save()
+
+    return JsonResponse({
+        "message": "Course updated successfully."
+    })
