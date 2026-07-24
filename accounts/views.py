@@ -1,3 +1,5 @@
+from django.apps import apps
+from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
@@ -34,38 +36,61 @@ def create_user(request):
         return JsonResponse({
             "error": "Email already exists."
         }, status=400)
-    user = User.objects.create_user(
-        username=username,
-        email=email,
-        first_name=data.get('first_name'),
-        last_name=data.get('last_name'),
-        role=role,
-        phone_number=data.get('phone_number', ''),
-        password=data.get('password')
-    )
 
-    match user.role:
-        case "STUDENT":
-            StudentProfile.objects.create(
-                user=user,
-                roll_number=data.get('roll_number'),
-                semester=data.get('semester')
-            )
-        case "PROFESSOR":
-            ProfessorProfile.objects.create(
-                user=user,
-                employee_id=data.get('employee_id'),
-                department_id=data.get('department_id')
-            )
-        case "TA":
-            TeachingAssistantProfile.objects.create(
-                user=user,
-                department=data.get('department')
-            )
-        case "ADMIN":
-            AdminProfile.objects.create(
-                user=user
-            )
+    # Validate role-specific required fields before touching the DB, so a
+    # bad request never leaves behind a User row with no matching profile.
+    if role == "STUDENT":
+        if not data.get('roll_number') or data.get('semester') is None:
+            return JsonResponse({
+                "error": "'roll_number' and 'semester' are required for STUDENT."
+            }, status=400)
+    elif role == "PROFESSOR":
+        if not data.get('employee_id') or not data.get('department_id'):
+            return JsonResponse({
+                "error": "'employee_id' and 'department_id' are required for PROFESSOR."
+            }, status=400)
+        Department = apps.get_model('academics', 'Department')
+        if not Department.objects.filter(id=data['department_id']).exists():
+            return JsonResponse({
+                "error": f"Department {data['department_id']} does not exist."
+            }, status=400)
+    elif role == "TA":
+        if not data.get('department'):
+            return JsonResponse({"error": "'department' is required for TA."}, status=400)
+
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            first_name=data['first_name'],
+            last_name=data['last_name'],
+            role=role,
+            phone_number=data.get('phone_number', ''),
+            password=data.get('password')
+        )
+
+        match role:
+            case "STUDENT":
+                StudentProfile.objects.create(
+                    user=user,
+                    roll_number=data['roll_number'],
+                    semester=data['semester']
+                )
+            case "PROFESSOR":
+                ProfessorProfile.objects.create(
+                    user=user,
+                    employee_id=data['employee_id'],
+                    department_id=data['department_id']
+                )
+            case "TA":
+                TeachingAssistantProfile.objects.create(
+                    user=user,
+                    department=data['department']
+                )
+            case "ADMIN":
+                AdminProfile.objects.create(
+                    user=user
+                )
 
     return JsonResponse({
         "id": user.id,
