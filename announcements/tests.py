@@ -121,11 +121,9 @@ class AnnouncementListByDepartmentTests(AnnouncementTestHelpers, TestCase):
         self.assertEqual(len(data), 1)
         self.assertIsNone(data[0]["department_id"])
 
-    def test_non_integer_department_id_raises(self):
-        # department_id is filtered directly against an FK id with no
-        # validation — a non-numeric value blows up instead of a clean 400.
-        with self.assertRaises(ValueError):
-            self.client.get("/announcements/announcements/department/?department_id=abc")
+    def test_non_integer_department_id_returns_400(self):
+        response = self.client.get("/announcements/announcements/department/?department_id=abc")
+        self.assertEqual(response.status_code, 400)
 
 
 class AnnouncementListByCourseTests(AnnouncementTestHelpers, TestCase):
@@ -160,6 +158,10 @@ class AnnouncementListByCourseTests(AnnouncementTestHelpers, TestCase):
         data = response.json()["announcements"]
         self.assertEqual(len(data), 1)
         self.assertIsNone(data[0]["course_id"])
+
+    def test_non_integer_course_id_returns_400(self):
+        response = self.client.get("/announcements/announcements/course/?course_id=abc")
+        self.assertEqual(response.status_code, 400)
 
 
 class AnnouncementDetailTests(AnnouncementTestHelpers, TestCase):
@@ -249,25 +251,33 @@ class AnnouncementCreateTests(AnnouncementTestHelpers, TestCase):
         response = self.client.get("/announcements/announcements/create/")
         self.assertEqual(response.status_code, 405)
 
-    def test_missing_title_key_raises(self):
-        # data['title'] is a plain dict access — a missing key is an
-        # uncaught KeyError (500), not a clean 400.
+    def test_missing_title_returns_400(self):
         self.client.force_login(self.professor.user)
-        with self.assertRaises(KeyError):
-            self.client.post(
-                "/announcements/announcements/create/",
-                data={"content": "..."},
-                content_type="application/json",
-            )
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"content": "..."},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Announcement.objects.count(), 0)
 
-    def test_malformed_json_body_raises(self):
+    def test_missing_content_returns_400(self):
         self.client.force_login(self.professor.user)
-        with self.assertRaises(json.JSONDecodeError):
-            self.client.post(
-                "/announcements/announcements/create/",
-                data="not json",
-                content_type="application/json",
-            )
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "x"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_malformed_json_body_returns_400(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data="not json",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_department_and_course_id_default_to_none_when_omitted(self):
         self.client.force_login(self.professor.user)
@@ -280,11 +290,25 @@ class AnnouncementCreateTests(AnnouncementTestHelpers, TestCase):
         self.assertIsNone(data["department_id"])
         self.assertIsNone(data["course_id"])
 
-    # A create() with a nonexistent department_id isn't covered here: SQLite
-    # enforces the FK at the DB level and raises IntegrityError, but Django
-    # wraps each test in a savepoint and defers that check to savepoint
-    # teardown — outside any assertRaises in this method — so it can't be
-    # asserted from a plain TestCase without switching to TransactionTestCase.
+    def test_nonexistent_department_id_returns_400(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "x", "content": "x", "department_id": 999999},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Announcement.objects.count(), 0)
+
+    def test_nonexistent_course_id_returns_400(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "x", "content": "x", "course_id": 999999},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Announcement.objects.count(), 0)
 
 
 class AnnouncementUpdateTests(AnnouncementTestHelpers, TestCase):
@@ -356,6 +380,27 @@ class AnnouncementUpdateTests(AnnouncementTestHelpers, TestCase):
         self._put(self.announcement.id, {"title": "New title"})
         self.announcement.refresh_from_db()
         self.assertEqual(self.announcement.department_id, dept.id)
+
+    def test_nonexistent_department_id_returns_400(self):
+        self.client.force_login(self.professor.user)
+        response = self._put(self.announcement.id, {"department_id": 999999})
+        self.assertEqual(response.status_code, 400)
+        self.announcement.refresh_from_db()
+        self.assertIsNone(self.announcement.department_id)
+
+    def test_nonexistent_course_id_returns_400(self):
+        self.client.force_login(self.professor.user)
+        response = self._put(self.announcement.id, {"course_id": 999999})
+        self.assertEqual(response.status_code, 400)
+
+    def test_malformed_json_body_returns_400(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.put(
+            f"/announcements/announcements/{self.announcement.id}/edit/",
+            data="not json",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
 
 
 class AnnouncementDeleteTests(AnnouncementTestHelpers, TestCase):
