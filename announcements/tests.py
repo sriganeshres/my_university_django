@@ -358,3 +358,70 @@ class AnnouncementUpdateTests(AnnouncementTestHelpers, TestCase):
         self.assertEqual(self.announcement.department_id, dept.id)
 
 
+class AnnouncementDeleteTests(AnnouncementTestHelpers, TestCase):
+    """DELETE /announcements/announcements/<id>/delete/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.professor = self.make_professor(self.dept)
+        self.announcement = Announcement.objects.create(title="To delete", content="...")
+
+    def test_professor_can_delete_announcement(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.delete(f"/announcements/announcements/{self.announcement.id}/delete/")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Announcement.objects.filter(id=self.announcement.id).exists())
+
+    def test_student_cannot_delete_announcement(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.delete(f"/announcements/announcements/{self.announcement.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Announcement.objects.filter(id=self.announcement.id).exists())
+
+    def test_anonymous_cannot_delete_announcement(self):
+        response = self.client.delete(f"/announcements/announcements/{self.announcement.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_id_returns_404(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.delete("/announcements/announcements/999999/delete/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_get_is_not_allowed(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.get(f"/announcements/announcements/{self.announcement.id}/delete/")
+        self.assertEqual(response.status_code, 405)
+
+    def test_deleting_announcement_does_not_cascade_to_course_or_department(self):
+        dept = self.make_department(code="EE", name="Electrical Engineering")
+        course = self.make_course(dept, self.professor, code="EE101", name="Circuits")
+        self.announcement.department = dept
+        self.announcement.course = course
+        self.announcement.save()
+
+        self.client.force_login(self.professor.user)
+        self.client.delete(f"/announcements/announcements/{self.announcement.id}/delete/")
+
+        self.assertTrue(Department.objects.filter(id=dept.id).exists())
+        self.assertTrue(Course.objects.filter(id=course.id).exists())
+
+
+class HomeViewTests(TestCase):
+    """GET /announcements/"""
+
+    def test_returns_welcome_message_and_endpoints(self):
+        response = self.client.get("/announcements/")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertIn("message", data)
+        self.assertIn("endpoints", data)
+
+
+class CsrfViewTests(TestCase):
+    """GET /csrf/"""
+
+    def test_sets_csrf_cookie(self):
+        response = self.client.get("/csrf/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("csrftoken", response.cookies)
