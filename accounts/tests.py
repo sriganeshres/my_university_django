@@ -93,3 +93,84 @@ class CreateUserTests(AccountsTestHelpers, TestCase):
         profile = TeachingAssistantProfile.objects.get(user=user)
         self.assertEqual(profile.department, "Physics")
 
+    def test_register_admin(self):
+        response = self.client.post(
+            "/accounts/register/",
+            data=json.dumps({
+                "username": "newadmin",
+                "email": "newadmin@example.com",
+                "password": "pw",
+                "first_name": "New",
+                "last_name": "Admin",
+                "role": "ADMIN",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        user = User.objects.get(username="newadmin")
+        self.assertTrue(AdminProfile.objects.filter(user=user).exists())
+
+    def test_duplicate_username_returns_400(self):
+        User.objects.create_user(username="taken", password="x", role="ADMIN")
+        response = self.client.post(
+            "/accounts/register/",
+            data=json.dumps({"username": "taken", "email": "other@example.com", "password": "pw", "role": "ADMIN"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(User.objects.filter(username="taken").count(), 1)
+
+    def test_duplicate_email_returns_400(self):
+        User.objects.create_user(username="first", email="dup@example.com", password="x", role="ADMIN")
+        response = self.client.post(
+            "/accounts/register/",
+            data=json.dumps({"username": "second", "email": "dup@example.com", "password": "pw", "role": "ADMIN"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username="second").exists())
+
+    def test_get_not_allowed(self):
+        response = self.client.get("/accounts/register/")
+        self.assertEqual(response.status_code, 405)
+
+    def test_invalid_role_creates_user_with_no_profile(self):
+        # The match/case in create_user has no default branch, so a role
+        # outside STUDENT/PROFESSOR/TA/ADMIN silently creates a bare User
+        # with no profile row at all, rather than rejecting the request.
+        response = self.client.post(
+            "/accounts/register/",
+            data=json.dumps({
+                "username": "norole",
+                "email": "norole@example.com",
+                "password": "pw",
+                "first_name": "No",
+                "last_name": "Role",
+                "role": "BOGUS",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        user = User.objects.get(username="norole")
+        self.assertFalse(StudentProfile.objects.filter(user=user).exists())
+        self.assertFalse(ProfessorProfile.objects.filter(user=user).exists())
+        self.assertFalse(TeachingAssistantProfile.objects.filter(user=user).exists())
+        self.assertFalse(AdminProfile.objects.filter(user=user).exists())
+
+    def test_missing_first_name_raises_integrity_error(self):
+        # first_name/last_name aren't nullable on the User model, but the
+        # view passes data.get('first_name') straight through — omitting
+        # either field 500s instead of failing cleanly.
+        from django.db.utils import IntegrityError
+        with self.assertRaises(IntegrityError):
+            self.client.post(
+                "/accounts/register/",
+                data=json.dumps({
+                    "username": "noname",
+                    "email": "noname@example.com",
+                    "password": "pw",
+                    "role": "ADMIN",
+                }),
+                content_type="application/json",
+            )
+
