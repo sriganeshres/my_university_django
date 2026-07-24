@@ -276,3 +276,95 @@ def assignment_create(request, department_id, course_id):
             "course": course.name
         }
     }, status=201)
+
+# PUT /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/update/
+@require_http_methods(["PUT"])
+@require_role(["TA", "PROFESSOR"])
+def assignment_update(request, department_id, course_id, assignment_id):
+    assignment = get_object_or_404(
+        Assignment,
+        id=assignment_id,
+        course_id=course_id,
+        course__department_id=department_id
+    )
+
+    data = json.loads(request.body)
+
+    assignment.title = data.get("title", assignment.title)
+    assignment.description = data.get("description", assignment.description)
+    assignment.due_date = data.get("due_date", assignment.due_date)
+    assignment.weight = data.get("weight", assignment.weight)
+
+    assignment.save()
+
+    return JsonResponse({
+        "message": "Assignment updated successfully."
+    })
+
+# DELETE /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/delete/
+@require_http_methods(["DELETE"])
+@require_role(["TA", "PROFESSOR"])
+def assignment_delete(request, department_id, course_id, assignment_id):
+    assignment = get_object_or_404(
+        Assignment,
+        id=assignment_id,
+        course_id=course_id,
+        course__department_id=department_id
+    )
+
+    assignment.delete()
+
+    return JsonResponse({
+        "message": "Assignment deleted successfully."
+    })
+
+# GET /departments/<department_id>/courses/<course_id>/enrollments/
+@require_role(["ADMIN", "PROFESSOR", "TA"])
+def enrollment_list(request, department_id, course_id):
+    course = get_object_or_404(
+        Course,
+        id=course_id,
+        department_id=department_id
+    )
+
+    enrollments = course.enrollments.all()
+
+    return JsonResponse({
+        "course": course.name,
+        "students": [
+            {
+                "id": enrollment.student.id,
+                "name": f"{enrollment.student.user.first_name} {enrollment.student.user.last_name}",
+                "roll_number": enrollment.student.roll_number,
+                "semester": enrollment.student.semester,
+            }
+            for enrollment in enrollments
+        ]
+    })
+
+# GET /students/<student_id>/enrollments/
+@require_role(["ADMIN", "STUDENT"])
+def my_enrollments(request, student_id):
+    if request.user.student_profile.id != student_id:
+        return JsonResponse({
+            "error": "You do not have permission to view this student's enrollments."
+        }, status=403)
+    
+    student = get_object_or_404(
+        StudentProfile,
+        id=student_id
+    )
+
+    enrollments = student.enrollments.all()
+
+    return JsonResponse({
+        "student": student.user.username,
+        "courses": [
+            {
+                "id": enrollment.course.id,
+                "code": enrollment.course.code,
+                "name": enrollment.course.name,
+            }
+            for enrollment in enrollments
+        ]
+    })
