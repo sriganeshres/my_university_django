@@ -592,3 +592,28 @@ class AssignmentListTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 200)
 
 
+class AssignmentDetailTests(AcademicsTestCase):
+    """GET /academics/assignments/<assignment_id>/ (extra URL/view mismatch bug)"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course, title="HW1")
+
+    def test_hitting_the_url_always_raises_type_error(self):
+        # BUG: assignment_detail(request, department_id, course_id,
+        # assignment_id) requires all three ids, but its URL pattern
+        # ("assignments/<int:assignment_id>/") only ever supplies
+        # assignment_id -- there is no role decorator here either, so
+        # this endpoint 500s with a TypeError for every single caller.
+        with self.assertRaises(TypeError):
+            self.client.get(f"/academics/assignments/{self.assignment.id}/")
+
+    def test_nonexistent_id_also_raises_type_error_before_the_404_check(self):
+        # The TypeError happens at the Python call boundary, before
+        # get_object_or_404 ever runs, so even a bad id doesn't reach 404.
+        with self.assertRaises(TypeError):
+            self.client.get("/academics/assignments/999999/")
+
+
