@@ -90,3 +90,99 @@ class AnnouncementListTests(AnnouncementTestHelpers, TestCase):
         self.assertEqual(response.status_code, 200)
 
 
+class AnnouncementListByDepartmentTests(AnnouncementTestHelpers, TestCase):
+    """GET /announcements/announcements/department/?department_id=<id>"""
+
+    def test_returns_only_matching_department(self):
+        dept1 = self.make_department(code="CS", name="Computer Science")
+        dept2 = self.make_department(code="EE", name="Electrical Engineering")
+        match = Announcement.objects.create(title="CS news", content="...", department=dept1)
+        Announcement.objects.create(title="EE news", content="...", department=dept2)
+
+        response = self.client.get(f"/announcements/announcements/department/?department_id={dept1.id}")
+        data = response.json()["announcements"]
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["id"], match.id)
+
+    def test_nonexistent_department_id_returns_empty_list_not_404(self):
+        response = self.client.get("/announcements/announcements/department/?department_id=999999")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"announcements": []})
+
+    def test_missing_query_param_matches_announcements_with_null_department(self):
+        # request.GET.get('department_id') is None when absent, so the filter
+        # becomes department_id=None, matching department-less announcements.
+        Announcement.objects.create(title="No dept", content="...")
+        dept = self.make_department()
+        Announcement.objects.create(title="Has dept", content="...", department=dept)
+
+        response = self.client.get("/announcements/announcements/department/")
+        data = response.json()["announcements"]
+        self.assertEqual(len(data), 1)
+        self.assertIsNone(data[0]["department_id"])
+
+    def test_non_integer_department_id_raises(self):
+        # department_id is filtered directly against an FK id with no
+        # validation — a non-numeric value blows up instead of a clean 400.
+        with self.assertRaises(ValueError):
+            self.client.get("/announcements/announcements/department/?department_id=abc")
+
+
+class AnnouncementListByCourseTests(AnnouncementTestHelpers, TestCase):
+    """GET /announcements/announcements/course/?course_id=<id>"""
+
+    def test_returns_only_matching_course(self):
+        dept = self.make_department()
+        prof = self.make_professor(dept)
+        course1 = self.make_course(dept, prof, code="CS101", name="Intro")
+        course2 = self.make_course(dept, prof, code="CS102", name="Data Structures")
+        match = Announcement.objects.create(title="CS101 news", content="...", course=course1)
+        Announcement.objects.create(title="CS102 news", content="...", course=course2)
+
+        response = self.client.get(f"/announcements/announcements/course/?course_id={course1.id}")
+        data = response.json()["announcements"]
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["id"], match.id)
+
+    def test_nonexistent_course_id_returns_empty_list_not_404(self):
+        response = self.client.get("/announcements/announcements/course/?course_id=999999")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"announcements": []})
+
+    def test_missing_query_param_matches_announcements_with_null_course(self):
+        Announcement.objects.create(title="No course", content="...")
+        dept = self.make_department()
+        prof = self.make_professor(dept)
+        course = self.make_course(dept, prof)
+        Announcement.objects.create(title="Has course", content="...", course=course)
+
+        response = self.client.get("/announcements/announcements/course/")
+        data = response.json()["announcements"]
+        self.assertEqual(len(data), 1)
+        self.assertIsNone(data[0]["course_id"])
+
+
+class AnnouncementDetailTests(AnnouncementTestHelpers, TestCase):
+    """GET /announcements/announcements/<id>/"""
+
+    def test_existing_announcement_returns_full_fields(self):
+        ann = Announcement.objects.create(title="Title", content="Body text")
+        response = self.client.get(f"/announcements/announcements/{ann.id}/")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["title"], "Title")
+        self.assertEqual(data["content"], "Body text")
+
+    def test_nonexistent_id_returns_404(self):
+        response = self.client.get("/announcements/announcements/999999/")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"error": "Announcement not found."})
+
+    def test_non_integer_id_in_url_404s_via_resolver(self):
+        # <int:announcement_id> in urls.py rejects non-integer segments before
+        # the view ever runs, so this is a different code path than the
+        # "not found" JSON above (plain Django 404 page, not our JSON error).
+        response = self.client.get("/announcements/announcements/abc/")
+        self.assertEqual(response.status_code, 404)
+
+
