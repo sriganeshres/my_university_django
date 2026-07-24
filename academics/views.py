@@ -466,3 +466,61 @@ def submission_detail(request, department_id, course_id, assignment_id, submissi
             "file_url": submission.file.url,
         }
     })
+
+# POST /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/submissions/create/
+@require_http_methods(["POST"])
+@require_role(["STUDENT"])
+def submit_assignment(request, assignment_id):
+    assignment = get_object_or_404(
+        Assignment,
+        id=assignment_id
+    )
+
+    student = get_object_or_404(
+        StudentProfile,
+        id=request.POST["student_id"]
+    )
+
+    submission = Submission.objects.create(
+        assignment=assignment,
+        student=student,
+        file=request.FILES["file"]
+    )
+
+    return JsonResponse({
+        "message": "Assignment submitted successfully.",
+        "submission_id": submission.id
+    }, status=201)
+
+# PUT /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/submissions/<submission_id>/grade/
+@require_http_methods(["PUT"])
+@require_role(["PROFESSOR", "TA", "ADMIN"])
+def grade_submission(request, submission_id):
+    submission = get_object_or_404(
+        Submission,
+        id=submission_id
+    )
+
+    data = json.loads(request.body)
+
+    submission.marks = data["marks"]
+    submission.save()
+
+    return JsonResponse({
+        "message": "Marks updated successfully."
+    })
+
+# DELETE /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/submissions/<submission_id>/delete/
+@require_http_methods(["DELETE"])
+@require_role(["STUDENT"])
+def submission_delete(request, submission_id):
+    submission = get_object_or_404(
+        Submission,
+        id=submission_id
+    )
+
+    submission.delete()
+
+    return JsonResponse({
+        "message": "Submission deleted successfully."
+    })
