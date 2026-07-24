@@ -774,3 +774,69 @@ class AssignmentDeleteTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 403)
 
 
+class EnrollmentListTests(AcademicsTestCase):
+    """GET /academics/departments/<department_id>/courses/<course_id>/enrollments/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+
+    def test_admin_can_list_enrollments(self):
+        student = self.make_student()
+        self.make_enrollment(student, self.course)
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/enrollments/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["students"]), 1)
+
+    def test_professor_can_list_enrollments(self):
+        self.client.force_login(self.prof.user)
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/enrollments/"
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_ta_can_list_enrollments(self):
+        ta = self.make_ta()
+        self.client.force_login(ta)
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/enrollments/"
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_student_forbidden(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/enrollments/"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/enrollments/"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_empty_list_returns_200(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/enrollments/"
+        )
+        self.assertEqual(response.json()["students"], [])
+
+    def test_course_under_wrong_department_returns_404(self):
+        other_dept = self.make_department(code="EE", name="Electrical Engineering")
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self.client.get(
+            f"/academics/departments/{other_dept.id}/courses/{self.course.id}/enrollments/"
+        )
+        self.assertEqual(response.status_code, 404)
+
+
