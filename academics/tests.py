@@ -930,3 +930,96 @@ class EnrollmentCreateTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 404)
 
 
+class DropCourseTests(AcademicsTestCase):
+    """DELETE /academics/departments/<department_id>/courses/<course_id>/drop/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.student = self.make_student()
+        self.enrollment = self.make_enrollment(self.student, self.course)
+
+    def _delete(self, dept_id, course_id, data):
+        return self.client.delete(
+            f"/academics/departments/{dept_id}/courses/{course_id}/drop/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_student_can_drop_course(self):
+        self.client.force_login(self.student.user)
+        response = self._delete(self.dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Enrollment.objects.filter(id=self.enrollment.id).exists())
+
+    def test_dropping_nonexistent_enrollment_returns_404(self):
+        other_student = self.make_student(username="stud2", roll_number="R2")
+        self.client.force_login(other_student.user)
+        response = self._delete(self.dept.id, self.course.id, {"student_id": other_student.id})
+        self.assertEqual(response.status_code, 404)
+
+    def test_non_student_forbidden(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._delete(self.dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        response = self._delete(self.dept.id, self.course.id, {"student_id": self.student.id})
+        self.assertEqual(response.status_code, 403)
+
+
+class SubmissionListBugTests(AcademicsTestCase):
+    """GET /academics/assignments/<assignment_id>/submissions/ (BUG #1)"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course)
+
+    def test_hitting_the_url_raises_type_error(self):
+        # BUG: submission_list(request, department_id, course_id,
+        # assignment_id) requires all three ids, but its URL pattern
+        # ("assignments/<int:assignment_id>/submissions/") only ever
+        # supplies assignment_id -- so any allowed-role request to this
+        # endpoint 500s with a TypeError instead of returning JSON.
+        student = self.make_student()
+        self.client.force_login(student.user)
+        with self.assertRaises(TypeError):
+            self.client.get(f"/academics/assignments/{self.assignment.id}/submissions/")
+
+    def test_anonymous_still_gets_clean_403_before_the_crash(self):
+        # The role decorator runs before the buggy view body, so an
+        # unauthenticated request is rejected cleanly rather than crashing.
+        response = self.client.get(f"/academics/assignments/{self.assignment.id}/submissions/")
+        self.assertEqual(response.status_code, 403)
+
+
+class SubmissionDetailBugTests(AcademicsTestCase):
+    """GET /academics/submissions/<submission_id>/ (BUG #1)"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course)
+        self.student = self.make_student()
+        self.submission = self.make_submission(self.assignment, self.student)
+
+    def test_hitting_the_url_raises_type_error(self):
+        # BUG: submission_detail(request, department_id, course_id,
+        # assignment_id, submission_id) requires all four ids, but its URL
+        # pattern ("submissions/<int:submission_id>/") only ever supplies
+        # submission_id -- so any allowed-role request 500s with a
+        # TypeError instead of returning JSON.
+        self.client.force_login(self.prof.user)
+        with self.assertRaises(TypeError):
+            self.client.get(f"/academics/submissions/{self.submission.id}/")
+
+    def test_anonymous_still_gets_clean_403_before_the_crash(self):
+        response = self.client.get(f"/academics/submissions/{self.submission.id}/")
+        self.assertEqual(response.status_code, 403)
+
+
