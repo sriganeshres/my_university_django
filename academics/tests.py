@@ -213,3 +213,90 @@ class DepartmentCreateTests(AcademicsTestCase):
             )
 
 
+class DepartmentUpdateTests(AcademicsTestCase):
+    """PUT /academics/departments/<department_id>/edit/"""
+
+    def setUp(self):
+        self.admin = self.make_admin()
+        self.dept = self.make_department(code="CS", name="Computer Science")
+
+    def _put(self, dept_id, data):
+        return self.client.put(
+            f"/academics/departments/{dept_id}/edit/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_admin_can_update_name(self):
+        self.client.force_login(self.admin)
+        response = self._put(self.dept.id, {"name": "Comp Sci"})
+        self.assertEqual(response.status_code, 200)
+        self.dept.refresh_from_db()
+        self.assertEqual(self.dept.name, "Comp Sci")
+
+    def test_partial_update_with_empty_body_preserves_name(self):
+        self.client.force_login(self.admin)
+        self._put(self.dept.id, {})
+        self.dept.refresh_from_db()
+        self.assertEqual(self.dept.name, "Computer Science")
+
+    def test_non_admin_forbidden(self):
+        prof = self.make_professor(self.dept)
+        self.client.force_login(prof.user)
+        response = self._put(self.dept.id, {"name": "Hacked"})
+        self.assertEqual(response.status_code, 403)
+        self.dept.refresh_from_db()
+        self.assertEqual(self.dept.name, "Computer Science")
+
+    def test_anonymous_forbidden(self):
+        response = self._put(self.dept.id, {"name": "Hacked"})
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_id_returns_404(self):
+        self.client.force_login(self.admin)
+        response = self._put(999999, {"name": "x"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_get_not_allowed(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(f"/academics/departments/{self.dept.id}/edit/")
+        self.assertEqual(response.status_code, 405)
+
+
+class DepartmentDeleteTests(AcademicsTestCase):
+    """DELETE /academics/departments/<department_id>/delete/"""
+
+    def setUp(self):
+        self.admin = self.make_admin()
+        self.dept = self.make_department()
+
+    def test_admin_can_delete_department(self):
+        self.client.force_login(self.admin)
+        response = self.client.delete(f"/academics/departments/{self.dept.id}/delete/")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Department.objects.filter(id=self.dept.id).exists())
+
+    def test_deleting_department_cascades_to_courses(self):
+        prof = self.make_professor(self.dept)
+        course = self.make_course(self.dept, prof)
+        self.client.force_login(self.admin)
+        self.client.delete(f"/academics/departments/{self.dept.id}/delete/")
+        self.assertFalse(Course.objects.filter(id=course.id).exists())
+
+    def test_non_admin_forbidden(self):
+        prof = self.make_professor(self.dept)
+        self.client.force_login(prof.user)
+        response = self.client.delete(f"/academics/departments/{self.dept.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Department.objects.filter(id=self.dept.id).exists())
+
+    def test_anonymous_forbidden(self):
+        response = self.client.delete(f"/academics/departments/{self.dept.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_id_returns_404(self):
+        self.client.force_login(self.admin)
+        response = self.client.delete("/academics/departments/999999/delete/")
+        self.assertEqual(response.status_code, 404)
+
+
