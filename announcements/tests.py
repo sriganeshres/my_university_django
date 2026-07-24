@@ -285,3 +285,76 @@ class AnnouncementCreateTests(AnnouncementTestHelpers, TestCase):
     # wraps each test in a savepoint and defers that check to savepoint
     # teardown — outside any assertRaises in this method — so it can't be
     # asserted from a plain TestCase without switching to TransactionTestCase.
+
+
+class AnnouncementUpdateTests(AnnouncementTestHelpers, TestCase):
+    """PUT /announcements/announcements/<id>/edit/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.professor = self.make_professor(self.dept)
+        self.announcement = Announcement.objects.create(title="Old title", content="Old content")
+
+    def _put(self, ann_id, data):
+        return self.client.put(
+            f"/announcements/announcements/{ann_id}/edit/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_professor_can_update_announcement(self):
+        self.client.force_login(self.professor.user)
+        response = self._put(self.announcement.id, {"title": "New title"})
+        self.assertEqual(response.status_code, 200)
+        self.announcement.refresh_from_db()
+        self.assertEqual(self.announcement.title, "New title")
+
+    def test_partial_update_leaves_other_fields_untouched(self):
+        self.client.force_login(self.professor.user)
+        self._put(self.announcement.id, {"title": "New title"})
+        self.announcement.refresh_from_db()
+        self.assertEqual(self.announcement.content, "Old content")
+
+    def test_student_cannot_update_announcement(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self._put(self.announcement.id, {"title": "Hacked"})
+        self.assertEqual(response.status_code, 403)
+        self.announcement.refresh_from_db()
+        self.assertEqual(self.announcement.title, "Old title")
+
+    def test_anonymous_cannot_update_announcement(self):
+        response = self._put(self.announcement.id, {"title": "Hacked"})
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_id_returns_404(self):
+        self.client.force_login(self.professor.user)
+        response = self._put(999999, {"title": "x"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_get_is_not_allowed(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.get(f"/announcements/announcements/{self.announcement.id}/edit/")
+        self.assertEqual(response.status_code, 405)
+
+    def test_department_id_explicit_null_clears_department(self):
+        dept = self.make_department(code="EE", name="Electrical Engineering")
+        self.announcement.department = dept
+        self.announcement.save()
+
+        self.client.force_login(self.professor.user)
+        self._put(self.announcement.id, {"department_id": None})
+        self.announcement.refresh_from_db()
+        self.assertIsNone(self.announcement.department_id)
+
+    def test_department_id_absent_leaves_department_untouched(self):
+        dept = self.make_department(code="EE", name="Electrical Engineering")
+        self.announcement.department = dept
+        self.announcement.save()
+
+        self.client.force_login(self.professor.user)
+        self._put(self.announcement.id, {"title": "New title"})
+        self.announcement.refresh_from_db()
+        self.assertEqual(self.announcement.department_id, dept.id)
+
+
