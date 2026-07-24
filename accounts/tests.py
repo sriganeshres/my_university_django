@@ -250,13 +250,21 @@ class LoginUserTests(AccountsTestHelpers, TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
-    def test_missing_password_key_raises_key_error(self):
-        with self.assertRaises(KeyError):
-            self.client.post(
-                "/accounts/login/",
-                data=json.dumps({"username": "loginuser"}),
-                content_type="application/json",
-            )
+    def test_missing_password_returns_400(self):
+        response = self.client.post(
+            "/accounts/login/",
+            data=json.dumps({"username": "loginuser"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_malformed_json_body_returns_400(self):
+        response = self.client.post(
+            "/accounts/login/",
+            data="not json",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_get_not_allowed(self):
         response = self.client.get("/accounts/login/")
@@ -337,15 +345,14 @@ class UserProfileTests(AccountsTestHelpers, TestCase):
         response = self.client.post("/accounts/profile/")
         self.assertEqual(response.status_code, 405)
 
-    def test_user_without_matching_profile_row_raises_does_not_exist(self):
+    def test_user_without_matching_profile_row_returns_404(self):
         # A STUDENT-role user with no StudentProfile row (e.g. created
-        # directly, bypassing create_user's match/case) crashes here instead
-        # of degrading gracefully, since the view unconditionally does
-        # StudentProfile.objects.get(user=user) for that role.
+        # directly via the ORM, bypassing create_user) is a data-integrity
+        # edge case the view now degrades gracefully for.
         orphan = User.objects.create_user(username="orphan", password="x", role="STUDENT")
         self.client.force_login(orphan)
-        with self.assertRaises(StudentProfile.DoesNotExist):
-            self.client.get("/accounts/profile/")
+        response = self.client.get("/accounts/profile/")
+        self.assertEqual(response.status_code, 404)
 
 
 class ListUsersTests(AccountsTestHelpers, TestCase):
