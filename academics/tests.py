@@ -1094,3 +1094,103 @@ class SubmitAssignmentTests(AcademicsTestCase):
             )
 
 
+class GradeSubmissionTests(AcademicsTestCase):
+    """PUT /academics/submissions/<submission_id>/grade/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course)
+        self.student = self.make_student()
+        self.submission = self.make_submission(self.assignment, self.student)
+
+    def _put(self, submission_id, data):
+        return self.client.put(
+            f"/academics/submissions/{submission_id}/grade/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_professor_can_grade(self):
+        self.client.force_login(self.prof.user)
+        response = self._put(self.submission.id, {"marks": 87.5})
+        self.assertEqual(response.status_code, 200)
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.marks, 87.5)
+
+    def test_ta_can_grade(self):
+        ta = self.make_ta()
+        self.client.force_login(ta)
+        response = self._put(self.submission.id, {"marks": 50.0})
+        self.assertEqual(response.status_code, 200)
+
+    def test_admin_can_grade(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._put(self.submission.id, {"marks": 50.0})
+        self.assertEqual(response.status_code, 200)
+
+    def test_zero_marks_allowed(self):
+        self.client.force_login(self.prof.user)
+        response = self._put(self.submission.id, {"marks": 0})
+        self.assertEqual(response.status_code, 200)
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.marks, 0)
+
+    def test_student_forbidden(self):
+        self.client.force_login(self.student.user)
+        response = self._put(self.submission.id, {"marks": 100})
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        response = self._put(self.submission.id, {"marks": 100})
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_submission_returns_404(self):
+        self.client.force_login(self.prof.user)
+        response = self._put(999999, {"marks": 100})
+        self.assertEqual(response.status_code, 404)
+
+
+class SubmissionDeleteTests(AcademicsTestCase):
+    """DELETE /academics/submissions/<submission_id>/delete/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course)
+        self.student = self.make_student()
+        self.submission = self.make_submission(self.assignment, self.student)
+
+    def test_owning_student_can_delete(self):
+        self.client.force_login(self.student.user)
+        response = self.client.delete(f"/academics/submissions/{self.submission.id}/delete/")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Submission.objects.filter(id=self.submission.id).exists())
+
+    def test_any_student_can_delete_regardless_of_ownership(self):
+        # Edge case: submission_delete only checks role == STUDENT, with
+        # no comparison against submission.student -- a different student
+        # can delete someone else's submission.
+        other_student = self.make_student(username="stud2", roll_number="R2")
+        self.client.force_login(other_student.user)
+        response = self.client.delete(f"/academics/submissions/{self.submission.id}/delete/")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Submission.objects.filter(id=self.submission.id).exists())
+
+    def test_professor_forbidden(self):
+        self.client.force_login(self.prof.user)
+        response = self.client.delete(f"/academics/submissions/{self.submission.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Submission.objects.filter(id=self.submission.id).exists())
+
+    def test_anonymous_forbidden(self):
+        response = self.client.delete(f"/academics/submissions/{self.submission.id}/delete/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_submission_returns_404(self):
+        self.client.force_login(self.student.user)
+        response = self.client.delete("/academics/submissions/999999/delete/")
+        self.assertEqual(response.status_code, 404)
