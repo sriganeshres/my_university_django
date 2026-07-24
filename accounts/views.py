@@ -104,14 +104,20 @@ def create_user(request):
 # POST /accounts/login/
 @require_http_methods(["POST"])
 def login_user(request):
-    data = json.loads(request.body)
-    username = data['username']
-    password = data['password']
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON body."}, status=400)
+
+    username = data.get('username')
+    password = data.get('password')
+    if not username or not password:
+        return JsonResponse({"error": "'username' and 'password' are required."}, status=400)
 
     user = authenticate(request, username=username, password=password)
     if user is None:
         return JsonResponse({"error": "Invalid username or password."}, status=400)
-
+    
     login(request, user)
     return JsonResponse({
         "id": user.id,
@@ -142,27 +148,32 @@ def user_profile(request):
         "phone_number": user.phone_number
     }
 
-    match user.role:
-        case "STUDENT":
-            student_profile = StudentProfile.objects.get(user=user)
-            profile_data.update({
-                "roll_number": student_profile.roll_number,
-                "semester": student_profile.semester
-            })
-        case "PROFESSOR":
-            professor_profile = ProfessorProfile.objects.get(user=user)
-            profile_data.update({
-                "employee_id": professor_profile.employee_id,
-                "department_id": professor_profile.department.id
-            })
-        case "TA":
-            ta_profile = TeachingAssistantProfile.objects.get(user=user)
-            profile_data.update({
-                "department": ta_profile.department
-            })
-        case "ADMIN":
-            admin_profile = AdminProfile.objects.get(user=user)
-            # Add any additional fields for admin if needed
+    try:
+        match user.role:
+            case "STUDENT":
+                student_profile = StudentProfile.objects.get(user=user)
+                profile_data.update({
+                    "roll_number": student_profile.roll_number,
+                    "semester": student_profile.semester
+                })
+            case "PROFESSOR":
+                professor_profile = ProfessorProfile.objects.get(user=user)
+                profile_data.update({
+                    "employee_id": professor_profile.employee_id,
+                    "department_id": professor_profile.department.id
+                })
+            case "TA":
+                ta_profile = TeachingAssistantProfile.objects.get(user=user)
+                profile_data.update({
+                    "department": ta_profile.department
+                })
+            case "ADMIN":
+                AdminProfile.objects.get(user=user)
+    except (StudentProfile.DoesNotExist, ProfessorProfile.DoesNotExist,
+            TeachingAssistantProfile.DoesNotExist, AdminProfile.DoesNotExist):
+        return JsonResponse({
+            "error": "No profile record found for this user's role."
+        }, status=404)
 
     return JsonResponse(profile_data)
 
