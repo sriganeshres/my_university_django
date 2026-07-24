@@ -186,3 +186,102 @@ class AnnouncementDetailTests(AnnouncementTestHelpers, TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+class AnnouncementCreateTests(AnnouncementTestHelpers, TestCase):
+    """POST /announcements/announcements/create/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.professor = self.make_professor(self.dept)
+
+    def test_professor_can_create_announcement(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "New rule", "content": "..."},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Announcement.objects.count(), 1)
+        self.assertEqual(Announcement.objects.get().title, "New rule")
+
+    def test_ta_can_create_announcement(self):
+        ta_user = self.make_ta()
+        self.client.force_login(ta_user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "TA note", "content": "..."},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_admin_can_create_announcement(self):
+        admin_user = self.make_admin()
+        self.client.force_login(admin_user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "Admin note", "content": "..."},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_student_cannot_create_announcement(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "x", "content": "x"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Announcement.objects.count(), 0)
+
+    def test_anonymous_cannot_create_announcement(self):
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "x", "content": "x"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_get_is_not_allowed(self):
+        # @require_http_methods(["POST"]) rejects other verbs with 405.
+        self.client.force_login(self.professor.user)
+        response = self.client.get("/announcements/announcements/create/")
+        self.assertEqual(response.status_code, 405)
+
+    def test_missing_title_key_raises(self):
+        # data['title'] is a plain dict access — a missing key is an
+        # uncaught KeyError (500), not a clean 400.
+        self.client.force_login(self.professor.user)
+        with self.assertRaises(KeyError):
+            self.client.post(
+                "/announcements/announcements/create/",
+                data={"content": "..."},
+                content_type="application/json",
+            )
+
+    def test_malformed_json_body_raises(self):
+        self.client.force_login(self.professor.user)
+        with self.assertRaises(json.JSONDecodeError):
+            self.client.post(
+                "/announcements/announcements/create/",
+                data="not json",
+                content_type="application/json",
+            )
+
+    def test_department_and_course_id_default_to_none_when_omitted(self):
+        self.client.force_login(self.professor.user)
+        response = self.client.post(
+            "/announcements/announcements/create/",
+            data={"title": "x", "content": "x"},
+            content_type="application/json",
+        )
+        data = response.json()
+        self.assertIsNone(data["department_id"])
+        self.assertIsNone(data["course_id"])
+
+    # A create() with a nonexistent department_id isn't covered here: SQLite
+    # enforces the FK at the DB level and raises IntegrityError, but Django
+    # wraps each test in a savepoint and defers that check to savepoint
+    # teardown — outside any assertRaises in this method — so it can't be
+    # asserted from a plain TestCase without switching to TransactionTestCase.
