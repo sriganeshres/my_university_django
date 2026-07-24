@@ -993,8 +993,8 @@ class DropCourseTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 403)
 
 
-class SubmissionListBugTests(AcademicsTestCase):
-    """GET /academics/assignments/<assignment_id>/submissions/ (BUG #1)"""
+class SubmissionListTests(AcademicsTestCase):
+    """GET /academics/departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/submissions/"""
 
     def setUp(self):
         self.dept = self.make_department()
@@ -1002,26 +1002,34 @@ class SubmissionListBugTests(AcademicsTestCase):
         self.course = self.make_course(self.dept, self.prof)
         self.assignment = self.make_assignment(self.course)
 
-    def test_hitting_the_url_raises_type_error(self):
-        # BUG: submission_list(request, department_id, course_id,
-        # assignment_id) requires all three ids, but its URL pattern
-        # ("assignments/<int:assignment_id>/submissions/") only ever
-        # supplies assignment_id -- so any allowed-role request to this
-        # endpoint 500s with a TypeError instead of returning JSON.
-        student = self.make_student()
-        self.client.force_login(student.user)
-        with self.assertRaises(TypeError):
-            self.client.get(f"/academics/assignments/{self.assignment.id}/submissions/")
+    def _url(self, department_id, course_id, assignment_id):
+        return (
+            f"/academics/departments/{department_id}/courses/{course_id}"
+            f"/assignments/{assignment_id}/submissions/"
+        )
 
-    def test_anonymous_still_gets_clean_403_before_the_crash(self):
-        # The role decorator runs before the buggy view body, so an
-        # unauthenticated request is rejected cleanly rather than crashing.
-        response = self.client.get(f"/academics/assignments/{self.assignment.id}/submissions/")
+    def test_allowed_role_can_list_submissions(self):
+        student = self.make_student()
+        self.make_submission(self.assignment, student)
+        self.client.force_login(student.user)
+        response = self.client.get(self._url(self.dept.id, self.course.id, self.assignment.id))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["submissions"]), 1)
+
+    def test_anonymous_forbidden(self):
+        response = self.client.get(self._url(self.dept.id, self.course.id, self.assignment.id))
         self.assertEqual(response.status_code, 403)
 
+    def test_assignment_under_wrong_course_returns_404(self):
+        other_course = self.make_course(self.dept, self.prof, code="CS102", name="Other")
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.get(self._url(self.dept.id, other_course.id, self.assignment.id))
+        self.assertEqual(response.status_code, 404)
 
-class SubmissionDetailBugTests(AcademicsTestCase):
-    """GET /academics/submissions/<submission_id>/ (BUG #1)"""
+
+class SubmissionDetailTests(AcademicsTestCase):
+    """GET .../assignments/<assignment_id>/submissions/<submission_id>/"""
 
     def setUp(self):
         self.dept = self.make_department()
@@ -1031,19 +1039,32 @@ class SubmissionDetailBugTests(AcademicsTestCase):
         self.student = self.make_student()
         self.submission = self.make_submission(self.assignment, self.student)
 
-    def test_hitting_the_url_raises_type_error(self):
-        # BUG: submission_detail(request, department_id, course_id,
-        # assignment_id, submission_id) requires all four ids, but its URL
-        # pattern ("submissions/<int:submission_id>/") only ever supplies
-        # submission_id -- so any allowed-role request 500s with a
-        # TypeError instead of returning JSON.
-        self.client.force_login(self.prof.user)
-        with self.assertRaises(TypeError):
-            self.client.get(f"/academics/submissions/{self.submission.id}/")
+    def _url(self, department_id, course_id, assignment_id, submission_id):
+        return (
+            f"/academics/departments/{department_id}/courses/{course_id}"
+            f"/assignments/{assignment_id}/submissions/{submission_id}/"
+        )
 
-    def test_anonymous_still_gets_clean_403_before_the_crash(self):
-        response = self.client.get(f"/academics/submissions/{self.submission.id}/")
+    def test_allowed_role_can_view_submission(self):
+        self.client.force_login(self.prof.user)
+        response = self.client.get(
+            self._url(self.dept.id, self.course.id, self.assignment.id, self.submission.id)
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_anonymous_forbidden(self):
+        response = self.client.get(
+            self._url(self.dept.id, self.course.id, self.assignment.id, self.submission.id)
+        )
         self.assertEqual(response.status_code, 403)
+
+    def test_submission_under_wrong_assignment_returns_404(self):
+        other_assignment = self.make_assignment(self.course, title="HW2")
+        self.client.force_login(self.prof.user)
+        response = self.client.get(
+            self._url(self.dept.id, self.course.id, other_assignment.id, self.submission.id)
+        )
+        self.assertEqual(response.status_code, 404)
 
 
 class SubmitAssignmentTests(AcademicsTestCase):
