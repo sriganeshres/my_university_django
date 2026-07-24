@@ -269,3 +269,92 @@ class LogoutUserTests(AccountsTestHelpers, TestCase):
         self.assertEqual(response.status_code, 405)
 
 
+class UserProfileTests(AccountsTestHelpers, TestCase):
+    """GET /accounts/profile/"""
+
+    def test_student_profile_fields(self):
+        student = self.make_student(roll_number="R42", semester=5)
+        self.client.force_login(student.user)
+        data = self.client.get("/accounts/profile/").json()
+        self.assertEqual(data["role"], "STUDENT")
+        self.assertEqual(data["roll_number"], "R42")
+        self.assertEqual(data["semester"], 5)
+
+    def test_professor_profile_fields(self):
+        dept = self.make_department()
+        professor = self.make_professor(dept, employee_id="E7")
+        self.client.force_login(professor.user)
+        data = self.client.get("/accounts/profile/").json()
+        self.assertEqual(data["role"], "PROFESSOR")
+        self.assertEqual(data["employee_id"], "E7")
+        self.assertEqual(data["department_id"], dept.id)
+
+    def test_ta_profile_fields(self):
+        ta_user = self.make_ta()
+        TeachingAssistantProfile.objects.create(user=ta_user, department="Math")
+        self.client.force_login(ta_user)
+        data = self.client.get("/accounts/profile/").json()
+        self.assertEqual(data["role"], "TA")
+        self.assertEqual(data["department"], "Math")
+
+    def test_admin_profile_fields(self):
+        admin_user = self.make_admin()
+        AdminProfile.objects.create(user=admin_user)
+        self.client.force_login(admin_user)
+        response = self.client.get("/accounts/profile/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["role"], "ADMIN")
+
+    def test_anonymous_returns_401(self):
+        response = self.client.get("/accounts/profile/")
+        self.assertEqual(response.status_code, 401)
+
+    def test_post_not_allowed(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.post("/accounts/profile/")
+        self.assertEqual(response.status_code, 405)
+
+    def test_user_without_matching_profile_row_raises_does_not_exist(self):
+        # A STUDENT-role user with no StudentProfile row (e.g. created
+        # directly, bypassing create_user's match/case) crashes here instead
+        # of degrading gracefully, since the view unconditionally does
+        # StudentProfile.objects.get(user=user) for that role.
+        orphan = User.objects.create_user(username="orphan", password="x", role="STUDENT")
+        self.client.force_login(orphan)
+        with self.assertRaises(StudentProfile.DoesNotExist):
+            self.client.get("/accounts/profile/")
+
+
+class ListUsersTests(AccountsTestHelpers, TestCase):
+    """GET /accounts/users/"""
+
+    def test_admin_sees_all_users(self):
+        admin = self.make_admin()
+        self.make_student(username="s1")
+        self.make_student(username="s2", roll_number="R2")
+        self.client.force_login(admin)
+        data = self.client.get("/accounts/users/").json()["users"]
+        self.assertEqual(len(data), 3)
+
+    def test_empty_beyond_requester_never_happens_but_list_shape_is_correct(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        data = self.client.get("/accounts/users/").json()
+        self.assertEqual([u["username"] for u in data["users"]], ["admin1"])
+
+    def test_non_admin_forbidden(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.get("/accounts/users/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        response = self.client.get("/accounts/users/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_post_not_allowed(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self.client.post("/accounts/users/")
+        self.assertEqual(response.status_code, 405)
