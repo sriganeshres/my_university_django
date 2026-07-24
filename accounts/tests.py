@@ -148,10 +148,7 @@ class CreateUserTests(AccountsTestHelpers, TestCase):
         response = self.client.get("/accounts/register/")
         self.assertEqual(response.status_code, 405)
 
-    def test_invalid_role_creates_user_with_no_profile(self):
-        # The match/case in create_user has no default branch, so a role
-        # outside STUDENT/PROFESSOR/TA/ADMIN silently creates a bare User
-        # with no profile row at all, rather than rejecting the request.
+    def test_invalid_role_returns_400(self):
         response = self.client.post(
             "/accounts/register/",
             data=json.dumps({
@@ -164,49 +161,60 @@ class CreateUserTests(AccountsTestHelpers, TestCase):
             }),
             content_type="application/json",
         )
-        self.assertEqual(response.status_code, 200)
-        user = User.objects.get(username="norole")
-        self.assertFalse(StudentProfile.objects.filter(user=user).exists())
-        self.assertFalse(ProfessorProfile.objects.filter(user=user).exists())
-        self.assertFalse(TeachingAssistantProfile.objects.filter(user=user).exists())
-        self.assertFalse(AdminProfile.objects.filter(user=user).exists())
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username="norole").exists())
 
-    def test_missing_first_name_raises_integrity_error(self):
-        # first_name/last_name aren't nullable on the User model, but the
-        # view passes data.get('first_name') straight through — omitting
-        # either field 500s instead of failing cleanly.
-        from django.db.utils import IntegrityError
-        with self.assertRaises(IntegrityError):
-            self.client.post(
-                "/accounts/register/",
-                data=json.dumps({
-                    "username": "noname",
-                    "email": "noname@example.com",
-                    "password": "pw",
-                    "role": "ADMIN",
-                }),
-                content_type="application/json",
-            )
+    def test_missing_first_name_returns_400(self):
+        response = self.client.post(
+            "/accounts/register/",
+            data=json.dumps({
+                "username": "noname",
+                "email": "noname@example.com",
+                "password": "pw",
+                "last_name": "Body",
+                "role": "ADMIN",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username="noname").exists())
 
-    def test_missing_semester_for_student_raises_integrity_error(self):
-        # StudentProfile.semester is a non-nullable IntegerField; data.get()
-        # on a missing key returns None, which isn't caught before create(),
-        # so this 500s instead of a clean 400.
-        from django.db.utils import IntegrityError
-        with self.assertRaises(IntegrityError):
-            self.client.post(
-                "/accounts/register/",
-                data=json.dumps({
-                    "username": "nosemester",
-                    "email": "nosemester@example.com",
-                    "password": "pw",
-                    "first_name": "No",
-                    "last_name": "Semester",
-                    "role": "STUDENT",
-                    "roll_number": "R999",
-                }),
-                content_type="application/json",
-            )
+    def test_missing_semester_for_student_returns_400(self):
+        response = self.client.post(
+            "/accounts/register/",
+            data=json.dumps({
+                "username": "nosemester",
+                "email": "nosemester@example.com",
+                "password": "pw",
+                "first_name": "No",
+                "last_name": "Semester",
+                "role": "STUDENT",
+                "roll_number": "R999",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        # Validated before the atomic user+profile creation, so no orphan
+        # User row is left behind either.
+        self.assertFalse(User.objects.filter(username="nosemester").exists())
+
+    def test_register_professor_with_nonexistent_department_returns_400(self):
+        response = self.client.post(
+            "/accounts/register/",
+            data=json.dumps({
+                "username": "orphanprof",
+                "email": "orphanprof@example.com",
+                "password": "pw",
+                "first_name": "Orphan",
+                "last_name": "Prof",
+                "role": "PROFESSOR",
+                "employee_id": "E999",
+                "department_id": 999999,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username="orphanprof").exists())
 
 
 class LoginUserTests(AccountsTestHelpers, TestCase):
