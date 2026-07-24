@@ -85,3 +85,33 @@ def check_message(subject, body_lines):
 
     return ok
 
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+
+    if argv[0] == "--staged":
+        return 0 if check_staged() else 1
+
+    if argv[0] == "--message" and len(argv) == 2:
+        with open(argv[1]) as f:
+            lines = f.read().splitlines()
+        # Drop git's trailing comment lines (git includes a "# Please enter..." block).
+        lines = [l for l in lines if not l.startswith("#")]
+        if not lines:
+            print("FAIL: empty commit message.")
+            return 1
+        subject, body_lines = lines[0], lines[1:]
+        return 0 if check_message(subject, body_lines) else 1
+
+    if argv[0] == "--message-text" and len(argv) >= 2:
+        subject, body_lines = argv[1], argv[2:]
+        return 0 if check_message(subject, body_lines) else 1
+
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
