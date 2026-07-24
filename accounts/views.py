@@ -9,9 +9,22 @@ from django.contrib.auth import authenticate, login, logout
 # POST /accounts/register/
 @require_http_methods(["POST"])
 def create_user(request):
-    data = json.loads(request.body)
-    username = data.get('username')
-    email = data.get('email')
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON body."}, status=400)
+
+    required_fields = ["username", "email", "password", "first_name", "last_name", "role"]
+    missing = [f for f in required_fields if not data.get(f)]
+    if missing:
+        return JsonResponse({"error": f"Missing required field(s): {', '.join(missing)}."}, status=400)
+
+    role = data['role']
+    if role not in dict(User.ROLE_CHOICES):
+        return JsonResponse({"error": f"Invalid role '{role}'."}, status=400)
+
+    username = data['username']
+    email = data['email']
     if User.objects.filter(username=username).exists():
         return JsonResponse({
             "error": "Username already exists."
@@ -26,7 +39,7 @@ def create_user(request):
         email=email,
         first_name=data.get('first_name'),
         last_name=data.get('last_name'),
-        role=data.get('role'),
+        role=role,
         phone_number=data.get('phone_number', ''),
         password=data.get('password')
     )
@@ -73,7 +86,7 @@ def login_user(request):
     user = authenticate(request, username=username, password=password)
     if user is None:
         return JsonResponse({"error": "Invalid username or password."}, status=400)
-    
+
     login(request, user)
     return JsonResponse({
         "id": user.id,
