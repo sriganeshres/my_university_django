@@ -2,7 +2,6 @@ import json
 import tempfile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db.utils import IntegrityError
 from django.test import TestCase, override_settings
 
 from accounts.models import (
@@ -149,12 +148,14 @@ class DepartmentCreateTests(AcademicsTestCase):
         self.client.force_login(admin)
         response = self.client.post(
             "/academics/departments/create/",
-            data=json.dumps({"name": "Physics"}),
+            data=json.dumps({"name": "Physics", "code": "PHY"}),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(Department.objects.count(), 1)
-        self.assertEqual(Department.objects.get().name, "Physics")
+        dept = Department.objects.get()
+        self.assertEqual(dept.name, "Physics")
+        self.assertEqual(dept.code, "PHY")
 
     def test_non_admin_forbidden(self):
         dept = self.make_department()
@@ -162,7 +163,7 @@ class DepartmentCreateTests(AcademicsTestCase):
         self.client.force_login(prof.user)
         response = self.client.post(
             "/academics/departments/create/",
-            data=json.dumps({"name": "Physics"}),
+            data=json.dumps({"name": "Physics", "code": "PHY"}),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 403)
@@ -171,7 +172,7 @@ class DepartmentCreateTests(AcademicsTestCase):
     def test_anonymous_forbidden(self):
         response = self.client.post(
             "/academics/departments/create/",
-            data=json.dumps({"name": "Physics"}),
+            data=json.dumps({"name": "Physics", "code": "PHY"}),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 403)
@@ -182,35 +183,43 @@ class DepartmentCreateTests(AcademicsTestCase):
         response = self.client.get("/academics/departments/create/")
         self.assertEqual(response.status_code, 405)
 
-    def test_missing_name_raises_key_error(self):
-        # data["name"] is a plain dict access, so a missing key is an
-        # uncaught KeyError (500) rather than a clean 400 response.
+    def test_missing_name_returns_400(self):
         admin = self.make_admin()
         self.client.force_login(admin)
-        with self.assertRaises(KeyError):
-            self.client.post(
-                "/academics/departments/create/",
-                data=json.dumps({}),
-                content_type="application/json",
-            )
+        response = self.client.post(
+            "/academics/departments/create/",
+            data=json.dumps({"code": "PHY"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Department.objects.count(), 0)
 
-    def test_second_department_with_blank_code_collides(self):
-        # department_create() never sets `code`, so Department's default
-        # empty string is used for every created row; a second call thus
-        # violates the unique=True constraint on Department.code.
+    def test_missing_code_returns_400(self):
         admin = self.make_admin()
         self.client.force_login(admin)
-        self.client.post(
+        response = self.client.post(
             "/academics/departments/create/",
             data=json.dumps({"name": "Physics"}),
             content_type="application/json",
         )
-        with self.assertRaises(IntegrityError):
-            self.client.post(
-                "/academics/departments/create/",
-                data=json.dumps({"name": "Chemistry"}),
-                content_type="application/json",
-            )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Department.objects.count(), 0)
+
+    def test_duplicate_code_returns_400(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        self.client.post(
+            "/academics/departments/create/",
+            data=json.dumps({"name": "Physics", "code": "PHY"}),
+            content_type="application/json",
+        )
+        response = self.client.post(
+            "/academics/departments/create/",
+            data=json.dumps({"name": "Physics II", "code": "PHY"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Department.objects.count(), 1)
 
 
 class DepartmentUpdateTests(AcademicsTestCase):
