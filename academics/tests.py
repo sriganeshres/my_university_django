@@ -1023,3 +1023,74 @@ class SubmissionDetailBugTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 403)
 
 
+class SubmitAssignmentTests(AcademicsTestCase):
+    """POST /academics/assignments/<assignment_id>/submit/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+        self.assignment = self.make_assignment(self.course)
+        self.student = self.make_student()
+
+    def test_student_can_submit_assignment(self):
+        self.client.force_login(self.student.user)
+        upload = SimpleUploadedFile("essay.txt", b"my homework answer")
+        response = self.client.post(
+            f"/academics/assignments/{self.assignment.id}/submit/",
+            {"student_id": self.student.id, "file": upload},
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Submission.objects.count(), 1)
+
+    def test_non_student_forbidden(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        upload = SimpleUploadedFile("essay.txt", b"my homework answer")
+        response = self.client.post(
+            f"/academics/assignments/{self.assignment.id}/submit/",
+            {"student_id": self.student.id, "file": upload},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        upload = SimpleUploadedFile("essay.txt", b"my homework answer")
+        response = self.client.post(
+            f"/academics/assignments/{self.assignment.id}/submit/",
+            {"student_id": self.student.id, "file": upload},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_nonexistent_assignment_returns_404(self):
+        self.client.force_login(self.student.user)
+        upload = SimpleUploadedFile("essay.txt", b"my homework answer")
+        response = self.client.post(
+            "/academics/assignments/999999/submit/",
+            {"student_id": self.student.id, "file": upload},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_missing_file_raises_key_error(self):
+        # request.FILES["file"] is a plain dict access -- omitting the
+        # file is an uncaught KeyError (500), not a clean 400.
+        self.client.force_login(self.student.user)
+        with self.assertRaises(KeyError):
+            self.client.post(
+                f"/academics/assignments/{self.assignment.id}/submit/",
+                {"student_id": self.student.id},
+            )
+
+    def test_duplicate_submission_raises_integrity_error(self):
+        # Submission has unique_together = ('assignment', 'student'); the
+        # view never checks for an existing row before creating one, so a
+        # second submission for the same assignment+student pair 500s.
+        self.make_submission(self.assignment, self.student)
+        self.client.force_login(self.student.user)
+        upload = SimpleUploadedFile("essay2.txt", b"second attempt")
+        with self.assertRaises(IntegrityError):
+            self.client.post(
+                f"/academics/assignments/{self.assignment.id}/submit/",
+                {"student_id": self.student.id, "file": upload},
+            )
+
+
