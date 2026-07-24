@@ -187,3 +187,92 @@ def course_update(request, department_id, course_id):
     return JsonResponse({
         "message": "Course updated successfully."
     })
+
+#DELETE /departments/<department_id>/courses/<course_id>/delete/
+@require_http_methods(["DELETE"])
+@require_role(["ADMIN", "PROFESSOR"])
+def course_delete(request, department_id, course_id):
+    course = get_object_or_404(
+        Course,
+        id=course_id,
+        department_id=department_id
+    )
+
+    course.delete()
+
+    return JsonResponse({
+        "message": "Course deleted successfully."
+    })
+
+#GET /departments/<department_id>/courses/<course_id>/assignments/
+def assignment_list(request, department_id, course_id):
+    course = get_object_or_404(
+        Course,
+        id=course_id,
+        department_id=department_id
+    )
+
+    assignments = course.assignments.all()
+
+    return JsonResponse({
+        "assignments": list(
+            assignments.values(
+                "id",
+                "title",
+                "due_date",
+                "weight",
+            )
+        )
+    })
+
+#GET /departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/
+def assignment_detail(request, department_id, course_id, assignment_id):
+    assignment = get_object_or_404(
+        Assignment,
+        id=assignment_id,
+        course_id=course_id,
+        course__department_id=department_id
+    )
+
+    return JsonResponse({
+        "assignment": {
+            "id": assignment.id,
+            "title": assignment.title,
+            "description": assignment.description,
+            "due_date": assignment.due_date,
+            "weight": assignment.weight,
+            "course": assignment.course.name,
+            "total_submissions": assignment.submissions.count(),
+        }
+    })
+
+# POST /departments/<department_id>/courses/<course_id>/assignments/create/
+@require_http_methods(["POST"])
+@require_role(["TA", "PROFESSOR"])
+def assignment_create(request, department_id, course_id):
+    course = get_object_or_404(
+        Course,
+        id=course_id,
+        department_id=department_id
+    )
+
+    data = json.loads(request.body)
+
+    assignment = Assignment.objects.create(
+        title=data["title"],
+        description=data.get("description", ""),
+        due_date=data["due_date"],
+        weight=data.get("weight", 10.0),
+        course=course
+    )
+
+    return JsonResponse({
+        "message": "Assignment created successfully.",
+        "assignment": {
+            "id": assignment.id,
+            "title": assignment.title,
+            "due_date": assignment.due_date,
+            "weight": assignment.weight,
+            "course": course.name
+        }
+    }, status=201)
