@@ -95,3 +95,59 @@ def announcement_create(request):
         "department_id": announcement.department.id if announcement.department else None,
         "course_id": announcement.course.id if announcement.course else None,
     })
+
+# PUT /announcements/<announcement_id>/edit/
+@require_http_methods(["PUT"])
+def announcement_update(request, announcement_id):
+    if not request.user.is_authenticated or request.user.role not in ["PROFESSOR", "TA", "ADMIN"]:
+        return JsonResponse({
+            "error": "You do not have permission to edit an announcement."
+        }, status=403)
+
+    try:
+        announcement = Announcement.objects.get(id=announcement_id)
+    except Announcement.DoesNotExist:
+        return JsonResponse({'error': 'Announcement not found.'}, status=404)
+    data = json.loads(request.body)
+
+    # Partial update semantics
+    announcement.title = data.get('title', announcement.title)
+    announcement.content = data.get('content', announcement.content)
+    if 'department_id' in data:
+        announcement.department_id = data.get('department_id') or None
+    if 'course_id' in data:
+        announcement.course_id = data.get('course_id') or None
+
+    announcement.save()
+    return JsonResponse({
+        "id": announcement.id,
+        "title": announcement.title,
+        "content": announcement.content,
+        "department_id": announcement.department.id if announcement.department else None,
+        "course_id": announcement.course.id if announcement.course else None,
+    })
+
+# DELETE /announcements/<announcement_id>/delete/
+@require_http_methods(["DELETE"])
+def announcement_delete(request, announcement_id):
+    if not request.user.is_authenticated or request.user.role not in ["PROFESSOR", "TA", "ADMIN"]:
+        return JsonResponse({
+            "error": "You do not have permission to delete an announcement."
+        }, status=403)
+    
+    try:
+        announcement = Announcement.objects.get(id=announcement_id)
+    except Announcement.DoesNotExist:
+        return JsonResponse({'error': 'Announcement not found.'}, status=404)
+    announcement.delete()
+    return JsonResponse({
+        "message": f"Announcement with id {announcement_id} has been deleted."
+    })
+
+from django.http import HttpResponse
+from django.views.decorators.csrf import ensure_csrf_cookie
+
+# GET /csrf/
+@ensure_csrf_cookie
+def csrf(request):
+    return HttpResponse("CSRF cookie set")
