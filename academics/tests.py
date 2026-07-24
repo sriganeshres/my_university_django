@@ -512,3 +512,83 @@ class CourseUpdateTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 404)
 
 
+class CourseDeleteTests(AcademicsTestCase):
+    """DELETE /academics/departments/<department_id>/courses/<course_id>/delete/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+
+    def test_admin_can_delete_course(self):
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self.client.delete(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/delete/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Course.objects.filter(id=self.course.id).exists())
+
+    def test_student_forbidden(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self.client.delete(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/delete/"
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Course.objects.filter(id=self.course.id).exists())
+
+    def test_anonymous_forbidden(self):
+        response = self.client.delete(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/delete/"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_course_under_wrong_department_returns_404(self):
+        other_dept = self.make_department(code="EE", name="Electrical Engineering")
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self.client.delete(
+            f"/academics/departments/{other_dept.id}/courses/{self.course.id}/delete/"
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Course.objects.filter(id=self.course.id).exists())
+
+
+class AssignmentListTests(AcademicsTestCase):
+    """GET /academics/departments/<department_id>/courses/<course_id>/assignments/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+
+    def test_empty_list_returns_200(self):
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/assignments/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["assignments"], [])
+
+    def test_returns_assignments_for_course(self):
+        self.make_assignment(self.course, title="HW1")
+        data = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/assignments/"
+        ).json()
+        self.assertEqual(len(data["assignments"]), 1)
+        self.assertEqual(data["assignments"][0]["title"], "HW1")
+
+    def test_course_under_wrong_department_returns_404(self):
+        other_dept = self.make_department(code="EE", name="Electrical Engineering")
+        response = self.client.get(
+            f"/academics/departments/{other_dept.id}/courses/{self.course.id}/assignments/"
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_no_auth_required(self):
+        response = self.client.get(
+            f"/academics/departments/{self.dept.id}/courses/{self.course.id}/assignments/"
+        )
+        self.assertEqual(response.status_code, 200)
+
+
