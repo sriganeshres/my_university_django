@@ -617,3 +617,81 @@ class AssignmentDetailTests(AcademicsTestCase):
             self.client.get("/academics/assignments/999999/")
 
 
+class AssignmentCreateTests(AcademicsTestCase):
+    """POST /academics/departments/<department_id>/courses/<course_id>/assignments/create/"""
+
+    def setUp(self):
+        self.dept = self.make_department()
+        self.prof = self.make_professor(self.dept)
+        self.course = self.make_course(self.dept, self.prof)
+
+    def _post(self, dept_id, course_id, data):
+        return self.client.post(
+            f"/academics/departments/{dept_id}/courses/{course_id}/assignments/create/",
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def test_professor_can_create_assignment(self):
+        self.client.force_login(self.prof.user)
+        response = self._post(self.dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Assignment.objects.count(), 1)
+
+    def test_ta_can_create_assignment(self):
+        ta = self.make_ta()
+        self.client.force_login(ta)
+        response = self._post(self.dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 201)
+
+    def test_admin_forbidden(self):
+        # Unlike course/department create, this view's allowed roles are
+        # only ["TA", "PROFESSOR"] -- ADMIN is not included.
+        admin = self.make_admin()
+        self.client.force_login(admin)
+        response = self._post(self.dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 403)
+
+    def test_student_forbidden(self):
+        student = self.make_student()
+        self.client.force_login(student.user)
+        response = self._post(self.dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_forbidden(self):
+        response = self._post(self.dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 403)
+
+    def test_course_under_wrong_department_returns_404(self):
+        other_dept = self.make_department(code="EE", name="Electrical Engineering")
+        self.client.force_login(self.prof.user)
+        response = self._post(other_dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 404)
+
+    def test_default_weight_used_when_omitted(self):
+        self.client.force_login(self.prof.user)
+        response = self._post(self.dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31",
+        })
+        self.assertEqual(response.json()["assignment"]["weight"], 10.0)
+
+    def test_zero_weight_allowed(self):
+        self.client.force_login(self.prof.user)
+        response = self._post(self.dept.id, self.course.id, {
+            "title": "HW1", "due_date": "2026-12-31", "weight": 0,
+        })
+        self.assertEqual(response.json()["assignment"]["weight"], 0)
+
+
