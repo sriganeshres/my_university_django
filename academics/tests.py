@@ -90,3 +90,54 @@ class HomeViewTests(AcademicsTestCase):
         self.assertEqual(response.status_code, 200)
 
 
+class DepartmentListTests(AcademicsTestCase):
+    """GET /academics/departments/"""
+
+    def test_empty_list_returns_200(self):
+        response = self.client.get("/academics/departments/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"departments": []})
+
+    def test_returns_all_departments_with_code_and_name(self):
+        self.make_department(code="CS", name="Computer Science")
+        self.make_department(code="EE", name="Electrical Engineering")
+        data = self.client.get("/academics/departments/").json()["departments"]
+        self.assertEqual(len(data), 2)
+        codes = {d["code"] for d in data}
+        self.assertEqual(codes, {"CS", "EE"})
+
+    def test_no_auth_required(self):
+        response = self.client.get("/academics/departments/")
+        self.assertEqual(response.status_code, 200)
+
+
+class DepartmentDetailTests(AcademicsTestCase):
+    """GET /academics/departments/<department_id>/"""
+
+    def test_returns_counts(self):
+        dept = self.make_department()
+        prof = self.make_professor(dept)
+        self.make_course(dept, prof)
+        response = self.client.get(f"/academics/departments/{dept.id}/")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["department"]
+        self.assertEqual(data["name"], dept.name)
+        self.assertEqual(data["courses_count"], 1)
+        self.assertEqual(data["professors_count"], 1)
+
+    def test_zero_courses_and_professors(self):
+        dept = self.make_department()
+        data = self.client.get(f"/academics/departments/{dept.id}/").json()["department"]
+        self.assertEqual(data["courses_count"], 0)
+        self.assertEqual(data["professors_count"], 0)
+
+    def test_nonexistent_id_returns_404(self):
+        response = self.client.get("/academics/departments/999999/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_no_auth_required(self):
+        dept = self.make_department()
+        response = self.client.get(f"/academics/departments/{dept.id}/")
+        self.assertEqual(response.status_code, 200)
+
+
