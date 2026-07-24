@@ -765,7 +765,7 @@ class AssignmentUpdateTests(AcademicsTestCase):
 
 
 class AssignmentDeleteTests(AcademicsTestCase):
-    """DELETE /academics/assignments/<assignment_id>/delete/ (extra URL/view mismatch bug)"""
+    """DELETE /academics/departments/<department_id>/courses/<course_id>/assignments/<assignment_id>/delete/"""
 
     def setUp(self):
         self.dept = self.make_department()
@@ -773,27 +773,32 @@ class AssignmentDeleteTests(AcademicsTestCase):
         self.course = self.make_course(self.dept, self.prof)
         self.assignment = self.make_assignment(self.course)
 
-    def test_professor_hitting_the_url_raises_type_error(self):
-        # BUG: assignment_delete(request, department_id, course_id,
-        # assignment_id) requires all three ids, but its URL pattern
-        # ("assignments/<int:assignment_id>/delete/") only supplies
-        # assignment_id -- an allowed-role caller 500s with a TypeError
-        # instead of deleting the assignment.
-        self.client.force_login(self.prof.user)
-        with self.assertRaises(TypeError):
-            self.client.delete(f"/academics/assignments/{self.assignment.id}/delete/")
-        self.assertTrue(Assignment.objects.filter(id=self.assignment.id).exists())
+    def _url(self, department_id, course_id, assignment_id):
+        return f"/academics/departments/{department_id}/courses/{course_id}/assignments/{assignment_id}/delete/"
 
-    def test_student_forbidden_before_the_crash(self):
+    def test_professor_can_delete_assignment(self):
+        self.client.force_login(self.prof.user)
+        response = self.client.delete(self._url(self.dept.id, self.course.id, self.assignment.id))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Assignment.objects.filter(id=self.assignment.id).exists())
+
+    def test_student_forbidden(self):
         student = self.make_student()
         self.client.force_login(student.user)
-        response = self.client.delete(f"/academics/assignments/{self.assignment.id}/delete/")
+        response = self.client.delete(self._url(self.dept.id, self.course.id, self.assignment.id))
         self.assertEqual(response.status_code, 403)
         self.assertTrue(Assignment.objects.filter(id=self.assignment.id).exists())
 
-    def test_anonymous_forbidden_before_the_crash(self):
-        response = self.client.delete(f"/academics/assignments/{self.assignment.id}/delete/")
+    def test_anonymous_forbidden(self):
+        response = self.client.delete(self._url(self.dept.id, self.course.id, self.assignment.id))
         self.assertEqual(response.status_code, 403)
+
+    def test_assignment_under_wrong_course_returns_404(self):
+        other_course = self.make_course(self.dept, self.prof, code="CS102", name="Other")
+        self.client.force_login(self.prof.user)
+        response = self.client.delete(self._url(self.dept.id, other_course.id, self.assignment.id))
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Assignment.objects.filter(id=self.assignment.id).exists())
 
 
 class EnrollmentListTests(AcademicsTestCase):
@@ -894,16 +899,12 @@ class MyEnrollmentsTests(AcademicsTestCase):
         response = self.client.get(f"/academics/students/{self.student.id}/enrollments/")
         self.assertEqual(response.status_code, 403)
 
-    def test_admin_raises_related_object_does_not_exist(self):
-        # BUG: require_role(["ADMIN", "STUDENT"]) lets an ADMIN user through,
-        # but the view immediately does request.user.student_profile.id --
-        # an ADMIN has no StudentProfile row, so the reverse OneToOne
-        # accessor raises StudentProfile.DoesNotExist (uncaught 500)
-        # instead of the 403 the decorator's role list implies is safe.
+    def test_admin_can_view_any_students_enrollments(self):
         admin = self.make_admin()
         self.client.force_login(admin)
-        with self.assertRaises(StudentProfile.DoesNotExist):
-            self.client.get(f"/academics/students/{self.student.id}/enrollments/")
+        response = self.client.get(f"/academics/students/{self.student.id}/enrollments/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["courses"]), 1)
 
 
 class EnrollmentCreateTests(AcademicsTestCase):
